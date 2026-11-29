@@ -38,6 +38,7 @@ public sealed class Plugin : IDalamudPlugin
     private readonly RsrButton? rsrButton;
     private readonly ReviveWatcher? revive;
     private readonly HornReentry? horn;
+    private readonly StanceWatcher? stance;
     private int busy;
     private DateTime? reminderShownAt;
     private DateTime lastReminderCheck = DateTime.MinValue;
@@ -67,7 +68,8 @@ public sealed class Plugin : IDalamudPlugin
         frameWatch = diag is null ? null : new FrameWatch(diag.Write);
         LoginReport.Instruction = ReadInstruction();
         diag?.Write($"XIV Helper {typeof(Plugin).Assembly.GetName().Version} loaded, pid {Environment.ProcessId}");
-        RsrState.ZoneUse = () => data.GetExcelSheet<Lumina.Excel.Sheets.TerritoryType>().TryGetRow(clientState.TerritoryType, out var zone) ? zone.TerritoryIntendedUse.RowId : 0;
+        Func<uint> zoneUse = () => data.GetExcelSheet<Lumina.Excel.Sheets.TerritoryType>().TryGetRow(clientState.TerritoryType, out var zone) ? zone.TerritoryIntendedUse.RowId : 0;
+        RsrState.ZoneUse = zoneUse;
         try
         {
             revive = new ReviveWatcher(pluginInterface, clientState, objects, condition, gameGui, chat, log, data, diag is null ? null : diag.Write,
@@ -90,6 +92,16 @@ public sealed class Plugin : IDalamudPlugin
             log.Error(ex, "the re-entry watch could not be set up");
             diag?.Write($"re-entry watch unavailable: {ex.GetType().Name}: {ex.Message}");
         }
+        try
+        {
+            stance = new StanceWatcher(pluginInterface, clientState, objects, commands, chat, log, diag is null ? null : diag.Write,
+                (source, note) => AttentionFile.Set(AttentionPath, source, note), zoneUse);
+        }
+        catch (Exception ex)
+        {
+            log.Error(ex, "the stance watch could not be set up");
+            diag?.Write($"stance watch unavailable: {ex.GetType().Name}: {ex.Message}");
+        }
 
         clientState.Login += OnLogin;
         clientState.TerritoryChanged += OnTerritoryChanged;
@@ -98,7 +110,7 @@ public sealed class Plugin : IDalamudPlugin
 
         commands.AddHandler(Command, new CommandInfo(OnCommand)
         {
-            HelpMessage = "status: how the parser and the renderer are; overlays fix: restart or load whichever of the two is unwell; button: the RSR hotbar button; horn on|off: go back into the horn after its timer",
+            HelpMessage = "status: how the parser and the renderer are; overlays fix: restart or load whichever of the two is unwell; button: the RSR hotbar button; horn on|off: go back into the horn after its timer; stance on|off: in an alliance raid, keep RSR from raising the tank stance while another tank has one",
         });
 
         try
@@ -132,6 +144,9 @@ public sealed class Plugin : IDalamudPlugin
         framework.Update -= OnUpdate;
         commands.RemoveHandler(Command);
         pluginInterface.UiBuilder.OpenMainUi -= OpenButtonWindow;
+        // first, and on its own: a hold must be released whatever else fails to unload
+        try { stance?.Dispose(); }
+        catch (Exception ex) { log.Error(ex, "the stance watch did not unload cleanly"); }
         rsrButton?.Dispose();
         RsrState.ZoneUse = null;
         frameWatch?.Dispose();
@@ -267,6 +282,7 @@ public sealed class Plugin : IDalamudPlugin
         if (clientState.IsLoggedIn) PollRebuilds(now);
         revive?.Tick(now);
         horn?.Tick(now);
+        stance?.Tick(now);
         if ((now - lastReminderCheck).TotalSeconds < 60 || loginAt is not null || !clientState.IsLoggedIn)
             return;
         lastReminderCheck = now;
@@ -341,6 +357,12 @@ public sealed class Plugin : IDalamudPlugin
         if (args.Trim().StartsWith("horn", StringComparison.OrdinalIgnoreCase))
         {
             chat.Print("XIV Helper: " + (horn?.Command(args.Trim().Substring(4)) ?? "the re-entry watch could not be set up in this session; see the Dalamud log."));
+            return;
+        }
+        var words = args.Trim().Split(' ', 2, StringSplitOptions.TrimEntries);
+        if (words[0].Equals("stance", StringComparison.OrdinalIgnoreCase))
+        {
+            chat.Print("XIV Helper: " + (stance?.Command(words.Length > 1 ? words[1] : "") ?? "the stance watch could not be set up in this session; see the Dalamud log."));
             return;
         }
 

@@ -10,6 +10,7 @@ One in-game command that brings the ACT overlay stack back and relays the Mac's 
 /helper overlays fix   restart whichever of the two is unwell, or load one that is missing (was /helper fix, then /helper overlays, until 2026-11-18)
 /helper button         a window with the RSR hotbar button to drag onto a hotbar slot
 /helper horn           re-entry into South or North Horn after its timer: off, on, now [north] (go in from Phantom Village at once), or the state
+/helper stance         the tank stance watch for alliance raids: off, on, or the state
 ```
 
 ## The RSR hotbar button
@@ -50,6 +51,9 @@ plugins) and reaches for Dalamud's plugin manager only to load a plugin that is 
 | `XIVHelper/Field/ReviveWatcher.cs` | the half-second poll while dead in the Crescent, the chat line, the `/say` |
 | `XIVHelper/Field/HornWatch.cs` | when a zone change counts as the timer's kick, the menu match, the timeouts (pure, tested) |
 | `XIVHelper/Field/HornReentry.cs` | the timer read, the walk to the coordinator, the dialogs, Commence, the BOCCHI start |
+| `XIVHelper/Field/StanceWatch.cs` | when RSR's tank stance is held off in an alliance raid: the rule, the two commands, the marker format (pure, tested) |
+| `XIVHelper/Field/StanceMachine.cs` | the hold and release decisions and what is left for a session that dies in between, behind `IStancePort` (tested) |
+| `XIVHelper/Field/StanceWatcher.cs` | the half-second look at the zone's other tanks; the game, RSR and file side of the port |
 | `XIVHelper/DiagLog.cs` | the per-window diagnostic log and its once-a-minute heartbeat |
 | `XIVHelper.Tests/` | xunit; runs before every commit once the hook is enabled |
 
@@ -143,3 +147,48 @@ Build: `dotnet build XIVHelper -c Release` (needs a Dalamud dev install; on macO
 The first build enables the versioned pre-commit hook (`git config core.hooksPath .githooks`).
 
 A standing note ends with an instruction sentence. The default is neutral; put your own wording on the first line of `instruction.txt` in the plugin's config folder and it is used instead.
+
+## Tank stance in alliance raids
+
+Rotation Solver Reborn raises the tank stance when the player has none and no other living tank in the player's own
+party has one. An alliance raid party has a single tank, so there RSR always raises it, also while a tank of another
+party is tanking the boss, and raises it again when the player drops it by hand (one alliance raid's network log:
+twelve drops, ten of them raised again within 0.9 to 9.4 s). RSR has no setting that counts the alliance (read in its
+7.5.8.14 source, `StateUpdater.ShouldAddTankStance`).
+
+So in an alliance raid (the zone's `TerritoryIntendedUse` is 8, which all 18 of them share and no other duty has), on a
+tank job, the plugin looks at the zone's other players every half second: while a living tank among them has a stance
+(Iron Will, Defiance, Grit, Royal Guard; the status rows RSR itself counts), it holds RSR's "Use tank stance" off with
+`/rotation Settings AutoTankStance false`. When none has one any more, or the player leaves the raid, changes to
+another role, logs out, switches the watch off or the plugin unloads, it puts it back with `... true`. That is RSR's own
+rule with the alliance's tanks counted. Like RSR it never drops a stance the player already has, and it cannot tell
+whether the other tank is on the same enemy: when the alliances split up or each take an add, the stance is the
+player's to press. A hold, the release for want of another tank, and a switch whose file said off at an RSR load are one line each in
+the local chat log; every change is in the diagnostic log (`stance: hold, ...`, `stance: release (...)`).
+
+With the watch on, "Use tank stance" is the plugin's to set: it is switched on at every release and at every load of
+RSR, whatever it was before, so a change made by hand in RSR's window lasts until the next of those. RSR writes its
+settings file at each of these commands, and both game windows read that one file, so a held "off" can reach places
+it was not meant for. Three things keep it contained:
+
+- **A marker.** `stance-hold-<pid>.txt` (process id, process start time) is written in the config folder before the
+  first command and deleted after the second. At load and at every login a marker whose process is gone, or whose id
+  belongs to a later launch, makes the plugin send the second command. A game that dies in mid-hold is undone that way,
+  also with the watch off.
+- **Every load of RSR.** When RSR loads or reloads (its `/rotation` handler is a new object), the plugin sends what
+  this window wants: off during a hold, on otherwise. RSR has just read the file then, and the file may carry the
+  other window's hold. With the watch off this happens only while a marker stands, the other window's included.
+- **Reading back.** Dalamud reports a command as sent even when its handler threw, so after a release the plugin reads
+  `AutoTankStance` in RSR's settings file. The marker goes only when the file says on, or when another window's live
+  marker explains why it says off. A file that says off, or holds no readable value, gets the command again, three
+  times in all; then a note says so and the marker stays for the next login.
+
+The settings checker on the Mac side reads the marker too and does not call the held value a drift while the marker is
+younger than two weeks.
+
+On by default. `/helper stance off` switches it off: no holds, and RSR's setting is left as it is (a hold still
+standing, this window's or another's, is undone first). `on` switches it back on, `/helper stance` shows the state; the
+setting lives in `stance.txt` in the config folder, which every window reads again every five seconds, so the switch
+reaches the other window too. A look that fails (a game table or the object list throwing) gives a hold up, leaves a
+note and keeps the rest running. The decisions are in `StanceMachine.cs` behind an interface, so the tests run them: order of
+marker and command, retries, RSR absent or reloading, two windows, unload. (2026-11-29)
