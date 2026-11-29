@@ -44,15 +44,6 @@ public class StanceWatchTests
     }
 
     [Fact]
-    public void A_step_is_taken_only_when_the_hold_has_to_change()
-    {
-        Assert.Equal(StanceStep.Hold, StanceWatch.Next(holding: false, shouldHold: true));
-        Assert.Equal(StanceStep.Release, StanceWatch.Next(holding: true, shouldHold: false));
-        Assert.Equal(StanceStep.None, StanceWatch.Next(holding: true, shouldHold: true));
-        Assert.Equal(StanceStep.None, StanceWatch.Next(holding: false, shouldHold: false));
-    }
-
-    [Fact]
     public void A_release_names_its_first_cause()
     {
         Assert.Equal(StanceRelease.SwitchedOff, StanceWatch.WhyReleased(enabled: false, pvp: false, 0, Healer));
@@ -63,30 +54,47 @@ public class StanceWatchTests
     }
 
     [Fact]
-    public void The_commands_are_the_ones_RSR_parses()
+    public void The_command_is_the_one_RSR_parses()
     {
-        // RSR 7.5.8.13: "/rotation <OtherCommandType> <setting> <value>", the value through Convert.ChangeType to bool
-        Assert.Equal("/rotation Settings AutoTankStance false", StanceWatch.HoldCommand);
-        Assert.Equal("/rotation Settings AutoTankStance true", StanceWatch.ReleaseCommand);
-        Assert.StartsWith(StanceWatch.RsrCommand + " ", StanceWatch.HoldCommand);
-        Assert.False((bool)Convert.ChangeType(StanceWatch.HoldCommand.Split(' ')[^1], typeof(bool)));
-        Assert.True((bool)Convert.ChangeType(StanceWatch.ReleaseCommand.Split(' ')[^1], typeof(bool)));
+        // RSR 7.5.8.14: "/rotation ToggleActions <action name> <bool>", the bool through bool.TryParse
+        Assert.Equal("/rotation ToggleActions Iron Will false", StanceWatch.SwitchCommand("Iron Will", false));
+        Assert.Equal("/rotation ToggleActions Royal Guard true", StanceWatch.SwitchCommand("Royal Guard", true));
+        Assert.True(bool.TryParse(StanceWatch.SwitchCommand("Grit", false).Split(' ')[^1], out var off) && !off);
+        Assert.True(bool.TryParse(StanceWatch.SwitchCommand("Grit", true).Split(' ')[^1], out var on) && on);
+        Assert.Equal("/rotation Settings AutoTankStance true", StanceWatch.LegacyReleaseCommand);
+    }
+
+    [Fact]
+    public void Each_tank_job_has_its_stance_action_and_no_other_job_has_one()
+    {
+        Assert.Equal(28u, StanceWatch.StanceAction(19));
+        Assert.Equal(28u, StanceWatch.StanceAction(1));
+        Assert.Equal(48u, StanceWatch.StanceAction(21));
+        Assert.Equal(48u, StanceWatch.StanceAction(3));
+        Assert.Equal(3629u, StanceWatch.StanceAction(32));
+        Assert.Equal(16142u, StanceWatch.StanceAction(37));
+        Assert.Null(StanceWatch.StanceAction(24));
+        Assert.Null(StanceWatch.StanceAction(0));
     }
 
     [Fact]
     public void A_marker_survives_the_round_trip_and_a_broken_one_reads_as_nothing()
     {
-        var marker = new StanceWatch.Marker(492, 639000000000000000);
+        var marker = new StanceWatch.Marker(492, 639000000000000000, 19, 28);
         var line = StanceWatch.MarkerLine(marker, new DateTime(2026, 11, 29, 21, 5, 9));
-        Assert.Equal("492 639000000000000000 2026-11-29 21:05:09", line);
+        Assert.Equal("492 639000000000000000 2026-11-29 21:05:09 19 28", line);
         Assert.Equal(marker, StanceWatch.ParseMarker(line));
         Assert.Equal(marker, StanceWatch.ParseMarker(line + "\n"));
+        // the first build's markers name no job
+        Assert.Equal(new StanceWatch.Marker(492, 639000000000000000), StanceWatch.ParseMarker("492 639000000000000000 2026-11-29 21:05:09"));
+        Assert.Equal(0u, StanceWatch.ParseMarker("492 1000")!.Value.Job);
         Assert.Null(StanceWatch.ParseMarker(null));
         Assert.Null(StanceWatch.ParseMarker(""));
         Assert.Null(StanceWatch.ParseMarker("492"));
         Assert.Null(StanceWatch.ParseMarker("pid start"));
         Assert.Equal("stance-hold-492.txt", StanceWatch.MarkerName(492));
-        Assert.StartsWith(StanceWatch.MarkerPrefix, StanceWatch.MarkerName(492));
+        Assert.Equal("stance-hold-492-19.txt", StanceMachine.MarkerName(492, 19));
+        Assert.StartsWith(StanceWatch.MarkerPrefix, StanceMachine.MarkerName(492, 19));
     }
 
     [Fact]
@@ -124,10 +132,14 @@ public class StanceWatchTests
     [Fact]
     public void The_log_lines_carry_what_a_later_reading_needs()
     {
-        Assert.Equal("stance: hold, 1 of 2 other tank(s) with stance, territory 1054", StanceWatch.HoldTrace(2, 1, 1054));
-        Assert.Equal("stance: release (NoTank), territory 1054", StanceWatch.ReleaseTrace(StanceRelease.NoTank, 1054));
+        Assert.Equal("stance: hold, 1 of 2 other tank(s) with stance, territory 1054, action 28 off in RSR", StanceWatch.HoldTrace(2, 1, 1054, 28));
+        Assert.Equal("stance: release (NoTank), territory 1054, action 28 on in RSR", StanceWatch.ReleaseTrace(StanceRelease.NoTank, 1054, 28));
         Assert.Contains("42", StanceWatch.NewTankJobTrace(42));
-        Assert.Contains("21:05", StanceWatch.BrokenNote("boom", new DateTime(2026, 11, 29, 21, 5, 0)));
-        Assert.Contains("boom", StanceWatch.MarkerNote("boom", new DateTime(2026, 11, 29, 21, 5, 0)));
+        var at = new DateTime(2026, 11, 29, 21, 5, 0);
+        Assert.Contains("21:05", StanceWatch.BrokenNote("boom", at));
+        Assert.Contains("boom", StanceWatch.MarkerNote("boom", at));
+        Assert.Contains("will not raise the tank stance", StanceWatch.DeafNote(on: true, 28, at));
+        Assert.Contains("raises the tank stance as before", StanceWatch.DeafNote(on: false, 28, at));
+        Assert.Contains("unchecked", StanceWatch.BlindNote(at));
     }
 }

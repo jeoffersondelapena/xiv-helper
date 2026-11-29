@@ -51,9 +51,9 @@ plugins) and reaches for Dalamud's plugin manager only to load a plugin that is 
 | `XIVHelper/Field/ReviveWatcher.cs` | the half-second poll while dead in the Crescent, the chat line, the `/say` |
 | `XIVHelper/Field/HornWatch.cs` | when a zone change counts as the timer's kick, the menu match, the timeouts (pure, tested) |
 | `XIVHelper/Field/HornReentry.cs` | the timer read, the walk to the coordinator, the dialogs, Commence, the BOCCHI start |
-| `XIVHelper/Field/StanceWatch.cs` | when RSR's tank stance is held off in an alliance raid: the rule, the two commands, the marker format (pure, tested) |
+| `XIVHelper/Field/StanceWatch.cs` | when RSR's stance action is held off in an alliance raid: the rule, the command, the marker format (pure, tested) |
 | `XIVHelper/Field/StanceMachine.cs` | the hold and release decisions and what is left for a session that dies in between, behind `IStancePort` (tested) |
-| `XIVHelper/Field/StanceWatcher.cs` | the half-second look at the zone's other tanks; the game, RSR and file side of the port |
+| `XIVHelper/Field/StanceWatcher.cs` | the half-second look at the zone's other tanks; reading RSR's action switches; the game, RSR and file side of the port |
 | `XIVHelper/DiagLog.cs` | the per-window diagnostic log and its once-a-minute heartbeat |
 | `XIVHelper.Tests/` | xunit; runs before every commit once the hook is enabled |
 
@@ -152,43 +152,66 @@ A standing note ends with an instruction sentence. The default is neutral; put y
 
 Rotation Solver Reborn raises the tank stance when the player has none and no other living tank in the player's own
 party has one. An alliance raid party has a single tank, so there RSR always raises it, also while a tank of another
-party is tanking the boss, and raises it again when the player drops it by hand (one alliance raid's network log:
-twelve drops, ten of them raised again within 0.9 to 9.4 s). RSR has no setting that counts the alliance (read in its
-7.5.8.14 source, `StateUpdater.ShouldAddTankStance`).
+party is tanking the boss. RSR has no setting that counts the alliance. Three things in RSR 7.5.8.14 put a stance back
+that the player dropped:
 
-So in an alliance raid (the zone's `TerritoryIntendedUse` is 8, which all 18 of them share and no other duty has), on a
-tank job, the plugin looks at the zone's other players every half second: while a living tank among them has a stance
-(Iron Will, Defiance, Grit, Royal Guard; the status rows RSR itself counts), it holds RSR's "Use tank stance" off with
-`/rotation Settings AutoTankStance false`. When none has one any more, or the player leaves the raid, changes to
-another role, logs out, switches the watch off or the plugin unloads, it puts it back with `... true`. That is RSR's own
-rule with the alliance's tanks counted. Like RSR it never drops a stance the player already has, and it cannot tell
-whether the other tank is on the same enemy: when the alliances split up or each take an add, the stance is the
-player's to press. A hold, the release for want of another tank, and a switch whose file said off at an RSR load are one line each in
-the local chat log; every change is in the diagnostic log (`stance: hold, ...`, `stance: release (...)`).
+- `StateUpdater.ShouldAddTankStance`, gated by "Use tank stance".
+- The Provoke branch of `CustomRotation_Ability`, which raises the stance before an automatic Provoke whatever that
+  setting says. Seen once in the logs: RSR switched on in mid-hold, the stance 0.7 s later, Provoke 2.5 s after that.
+- The intercept queue (`ActionQueueManager`). RSR queues a press of the player's own for five seconds and lets the game
+  run it at once; it drops the queue entry only when it sees the action land on a target. A stance button pressed
+  with nothing targeted lands on none, so RSR presses the queued "Release" again when its one-second recast is over;
+  that the game then turns it into the stance is inferred from what followed. In one raid's log, with the first rule
+  held off: all four drops RSR queued that had no target came back within 1.8 s; one more without a target, which RSR
+  did not queue, stayed off; none of four with a target came back. Read from the code and the logs, not yet tried on
+  a striking dummy.
 
-With the watch on, "Use tank stance" is the plugin's to set: it is switched on at every release and at every load of
-RSR, whatever it was before, so a change made by hand in RSR's window lasts until the next of those. RSR writes its
-settings file at each of these commands, and both game windows read that one file, so a held "off" can reach places
-it was not meant for. Three things keep it contained:
+The first build of this watch held only "Use tank stance" off; in its first raid the other two brought the stance
+back.
 
-- **A marker.** `stance-hold-<pid>.txt` (process id, process start time) is written in the config folder before the
-  first command and deleted after the second. At load and at every login a marker whose process is gone, or whose id
-  belongs to a later launch, makes the plugin send the second command. A game that dies in mid-hold is undone that way,
-  also with the watch off.
-- **Every load of RSR.** When RSR loads or reloads (its `/rotation` handler is a new object), the plugin sends what
-  this window wants: off during a hold, on otherwise. RSR has just read the file then, and the file may carry the
-  other window's hold. With the watch off this happens only while a marker stands, the other window's included.
-- **Reading back.** Dalamud reports a command as sent even when its handler threw, so after a release the plugin reads
-  `AutoTankStance` in RSR's settings file. The marker goes only when the file says on, or when another window's live
-  marker explains why it says off. A file that says off, or holds no readable value, gets the command again, three
-  times in all; then a note says so and the marker stays for the next login.
+So the watch does two things. It switches off the one thing the first two need, RSR's own switch for the stance action
+(the tick in its Actions tab): `/rotation ToggleActions <action name> false`, and `true` to give it back. And on a tank
+job it switches off "Allow action to be intercepted by the intercept system" for the stance action and its Release
+action, so the player's press goes straight to the game and nothing is queued; RSR has no command for that, so the
+plugin sets it on RSR's action object. That one is for good: RSR writes it to its settings file at its next save, the
+plugin never switches it back on, also not with the watch off, and a tick put back by hand in RSR's Actions tab is
+taken out again at the next login, job change or load of RSR while the watch is on.
 
-The settings checker on the Mac side reads the marker too and does not call the held value a drift while the marker is
-younger than two weeks.
+In an alliance raid (the zone's `TerritoryIntendedUse` is 8, which all 18 of them share and no other duty has), on a
+tank job, the plugin looks at the zone's other players every half second. While a living tank among them has a stance
+(Iron Will, Defiance, Grit, Royal Guard; the status rows RSR itself counts), RSR's switch for the stance action is off;
+when none has one any more, or the player leaves the raid, switches the watch off or the plugin unloads, it goes back
+on. That is RSR's own rule with the alliance's tanks counted. The stance button on the hotbar still works during a
+hold; RSR's own "Dispel / Stance / Positional" command does not. Like RSR the watch never drops a stance the player
+already has, and it cannot tell whether the other tank is on the same enemy: when the alliances split up or each take
+an add, the stance is the player's to press. RSR's automatic Provoke is left alone and now goes out without the
+stance. An area change inside the raid empties the object table for a few seconds; the watch waits it out. A hold, the
+release for want of another tank and a switch found off outside a hold are one line each in the local chat log; every
+change is in the diagnostic log (`stance: hold, ...`, `stance: release (...)`).
 
-On by default. `/helper stance off` switches it off: no holds, and RSR's setting is left as it is (a hold still
-standing, this window's or another's, is undone first). `on` switches it back on, `/helper stance` shows the state; the
-setting lives in `stance.txt` in the config folder, which every window reads again every five seconds, so the switch
-reaches the other window too. A look that fails (a game table or the object list throwing) gives a hold up, leaves a
-note and keeps the rest running. The decisions are in `StanceMachine.cs` behind an interface, so the tests run them: order of
-marker and command, retries, RSR absent or reloading, two windows, unload. (2026-11-29)
+The stance action's switch lives in RSR's memory. RSR writes it to its settings file whenever it saves, which it does
+at every unload (a game exit, an RSR update), on its own settings commands and on changes in its window; a hold in
+progress at that moment is written with it, and the other game window reads it if its RSR loads afterwards. What can
+outlive a hold is contained like this:
+
+- **Reading RSR's list.** The plugin reads the switch from RSR's list of the current rotation's actions
+  (`RotationUpdater.CurrentRotationActions`, by reflection, found through RSR's live command handler). Every command
+  is checked against it: a switch that did not follow is tried again and noted after three tries, and one that came
+  back on in mid-hold is turned off again. If the list cannot be read after an RSR update, the commands go out on the
+  plugin's own bookkeeping and a note says so.
+- **A marker.** `stance-hold-<pid>-<job>.txt` (process id, process start time, job, action) is written in the config
+  folder before the switch goes off and deleted once RSR shows it on again. A marker whose process is gone, or whose id
+  belongs to a later launch, makes the plugin switch that job's action on the next time the player is on that job, also
+  with the watch off. Logging out in mid-hold leaves the marker for the next login.
+- **One look per load.** With the watch on, the stance action's switch is the plugin's: after every load of RSR, login
+  and job change it looks once, and a switch found off outside a hold goes back on.
+
+The settings checker on the Mac side reads the markers too and does not call a held switch a drift while its marker is
+younger than two weeks; it lets the intercept switch of the stance buttons pass either way.
+
+On by default. `/helper stance off` switches it off: no holds, and RSR's switches are left as they are from then on
+(a hold still standing is undone first; the intercept switch stays off). `on` switches it back on, `/helper stance` shows the state; the setting lives in `stance.txt`
+in the config folder, which every window reads again every five seconds, so the switch reaches the other window too. A
+look that fails (a game table or the object list throwing) gives a hold up, leaves a note and keeps the rest running.
+The decisions are in `StanceMachine.cs` behind an interface, so the tests run them against a stand-in for RSR.
+(2026-11-29)

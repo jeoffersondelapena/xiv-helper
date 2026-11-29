@@ -94,7 +94,7 @@ public sealed class Plugin : IDalamudPlugin
         }
         try
         {
-            stance = new StanceWatcher(pluginInterface, clientState, objects, commands, chat, log, diag is null ? null : diag.Write,
+            stance = new StanceWatcher(pluginInterface, clientState, objects, commands, condition, data, chat, log, diag is null ? null : diag.Write,
                 (source, note) => AttentionFile.Set(AttentionPath, source, note), zoneUse);
         }
         catch (Exception ex)
