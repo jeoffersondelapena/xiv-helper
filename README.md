@@ -11,6 +11,7 @@ One in-game command that brings the ACT overlay stack back and relays the Mac's 
 /helper button         a window with the RSR hotbar button to drag onto a hotbar slot
 /helper horn           re-entry into South or North Horn after its timer: off, on, now [north] (go in from Phantom Village at once), or the state
 /helper stance         the tank stance watch for alliance raids: off, on, or the state
+/helper setup          whether this character's mods and Customize+ edits are as saved: save, forget, or the state
 ```
 
 ## The RSR hotbar button
@@ -54,6 +55,8 @@ plugins) and reaches for Dalamud's plugin manager only to load a plugin that is 
 | `XIVHelper/Field/StanceWatch.cs` | when RSR's stance action is held off in an alliance raid: the rule, the command, the marker format (pure, tested) |
 | `XIVHelper/Field/StanceMachine.cs` | the hold and release decisions and what is left for a session that dies in between, behind `IStancePort` (tested) |
 | `XIVHelper/Field/StanceWatcher.cs` | the half-second look at the zone's other tanks; reading RSR's action switches; the game, RSR and file side of the port |
+| `XIVHelper/Setup/SetupWatch.cs` | what a character's setup is, how two of them differ, the words for the info bar and the chat (pure, tested) |
+| `XIVHelper/Setup/SetupWatcher.cs` | reading Penumbra and Customize+, the saved setup per character, the server info bar entry |
 | `XIVHelper/DiagLog.cs` | the per-window diagnostic log and its once-a-minute heartbeat |
 | `XIVHelper.Tests/` | xunit; runs before every commit once the hook is enabled |
 
@@ -215,3 +218,62 @@ in the config folder, which every window reads again every five seconds, so the 
 look that fails (a game table or the object list throwing) gives a hold up, leaves a note and keeps the rest running.
 The decisions are in `StanceMachine.cs` behind an interface, so the tests run them against a stand-in for RSR.
 (2026-11-29)
+
+## The setup indicator
+
+A character's look can rest on a handful of mods with their options and on a Customize+ profile, and one stray click in
+either window changes it without anything saying so. So the plugin keeps one saved setup per character and shows in the
+server info bar whether the live state still matches it:
+
+| Entry | Meaning |
+|---|---|
+| `Setup OK` | everything below is as saved |
+| `Setup changed` (orange) | something differs; the tooltip lists what, a click prints the full list to chat |
+| `Setup ?` (amber) | a part could not be read, so it is not vouched for; the tooltip says which |
+| `Setup ...` | from a login until the first look, and while a difference is waited out: nothing is called changed in the first 20 s after a login, a load of this plugin, or a load or unload of Penumbra or Customize+, since a difference then may only be a plugin still starting |
+
+A character without a saved setup has no entry. `/helper setup save` records the current state as that character's
+setup and is also how a change made on purpose is kept; `/helper setup` prints the state, with every difference;
+`/helper setup forget` deletes the saved setup and with it the entry. The setup is a file per character in the config
+folder (`setup-<content id>.json`), and every window reads its own Penumbra and Customize+, so each window watches its
+own character.
+
+What is compared, every two seconds:
+
+- **Penumbra**: whether it is loaded and switched on, which collection applies to the character, and in that collection
+  every mod that is on with its priority and the option chosen in each group. Settings are read as they take effect,
+  inherited ones and unlocked temporary ones included, through `GetCollectionForObject`, `GetAllModSettings`,
+  `GetEnabledState` and `GetModList`. A mod's files are not looked at: a pack re-imported under the same folder with
+  other content reads as unchanged.
+- **Customize+**: whether it is loaded, whether a profile is on for the character and which, and every bone edit of
+  that profile (position, rotation, scale and the rest, as `Profile.GetByUniqueId` hands them out, compared to four
+  decimals). A bone counts by Customize+'s own test (`BoneTransform.IsEdited`): one it would neither apply nor keep in
+  the template file is left out, and a child scale counts only on a bone that scales its children on its own, because
+  a linked bone can carry a stale one in memory that is gone after a restart. Its "Default profile", which a player
+  without a profile of its own gets and which `GetActiveProfileIdOnCharacter` does not report, is taken from its
+  profile manager. Edits in its template editor count once they are saved there.
+- **Customize+'s switches**: "Enable Customize+" and "Root editing" (Settings tab; the second under "Advanced"), and
+  whether it has disabled itself after a failed game hook (it then applies nothing while both switches look as
+  before). "Root editing" changes nothing about the look, it only shows the Root rows in the editor; it is watched
+  because a Root edit can only be made while it is on. Customize+ has no call for any of these, and its settings file
+  is shared by every game window and written late, so they are read from its live objects, reached through its
+  service container.
+
+Glamourer and the game's own appearance data are not part of it. Two things another plugin can do are not seen either,
+because neither call reports them: a temporary Customize+ profile put on the character (`GetActiveProfileIdOnCharacter`
+skips temporary profiles), and temporary Penumbra settings held under another plugin's lock (`GetAllModSettings` shows
+those only to the holder of the key). One arrangement of Customize+ profiles is judged by the wrong profile: a profile
+that is assigned to the character and is also one of the two default profiles, beside a second profile assigned to the
+same character; Customize+ applies the second, its call names the first.
+
+A part that cannot be read is never passed as unchanged: it turns the entry to `Setup ?`, and a watch that could not
+start at all leaves an attention note (source `Setup`). The call names and shapes are those of Penumbra 1.7.2.1 and
+Customize+ 2.2.1.3, as are the names inside Customize+ (`_services`, `PluginConfiguration`, `ProfileManager`,
+`HookingService`); after an update of either that renames one, the entry shows `Setup ?` with what failed. With only
+Customize+'s inside out of reach the mods are still compared, and so is the profile as long as Customize+ names one
+(when it names none, the default profile cannot be asked about). Every change of verdict goes to the diagnostic log
+with its reasons (`setup: Changed: ...`), a difference waited out after a login included (`setup: Checking: ...`); once
+per login a line says what the build can read and how long a look took (`setup: reads: ... (0.4 ms)`), and a look over
+8 ms is noted once: each look asks Penumbra for the settings of every installed mod. The decisions and the wording are
+in `SetupWatch.cs` and tested; the reading in `SetupWatcher.cs` has not run in the game yet.
+(2026-12-01)

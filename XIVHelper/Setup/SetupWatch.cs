@@ -1,0 +1,401 @@
+using System.Globalization;
+using System.Text.Json;
+
+namespace XIVHelper.Setup;
+
+public enum SetupVerdict
+{
+    Hidden,     // no setup saved for this character
+    Checking,   // just logged in or loaded: nothing is called a change yet
+    Ok,
+    Changed,
+    Unknown,    // part of the state could not be read
+}
+
+[Flags]
+public enum SetupPart
+{
+    None = 0,
+    Penumbra = 1,    // loaded, switched on, which collection
+    Mods = 2,        // the collection's mods, priorities and options
+    Customize = 4,   // loaded, active profile and its bones
+    Settings = 8,    // Customize+'s own switches
+    All = Penumbra | Mods | Customize | Settings,
+}
+
+public enum SetupCommand
+{
+    Show,
+    Save,
+    Forget,
+    Invalid,
+}
+
+/// <summary>One mod that is on in the character's collection.</summary>
+public sealed class SetupMod
+{
+    public string Name { get; set; } = "";
+    public int Priority { get; set; }
+    public Dictionary<string, List<string>> Options { get; set; } = new();
+}
+
+/// <summary>What decides how one character looks beyond the game's own data: the Penumbra collection with its mods and
+/// their options, and the Customize+ profile with its bone edits.</summary>
+public sealed class SetupSnapshot
+{
+    public int Version { get; set; } = SetupWatch.FormatVersion;
+    public DateTime SavedAt { get; set; }
+    public bool PenumbraLoaded { get; set; }
+    public bool PenumbraOn { get; set; }
+    public string CollectionId { get; set; } = "";
+    public string Collection { get; set; } = "";
+    public Dictionary<string, SetupMod> Mods { get; set; } = new();
+    public bool CustomizeLoaded { get; set; }
+    public bool CustomizeOn { get; set; } = true;
+    public bool CustomizeHooksFailed { get; set; }
+    public bool RootEditing { get; set; }
+    public string? Profile { get; set; }
+    public Dictionary<string, string> Bones { get; set; } = new();
+}
+
+/// <summary>One look at the live state. Parts missing from <paramref name="Known"/> could not be read and are not compared.
+/// <paramref name="Transient"/>: the character is not there to ask about (a loading screen), so the last verdict stands.</summary>
+public sealed record SetupReading(SetupSnapshot Snapshot, SetupPart Known, IReadOnlyList<string> Problems, bool Transient = false)
+{
+    public static readonly SetupReading NotReady = new(new SetupSnapshot(), SetupPart.None, Array.Empty<string>(), true);
+}
+
+/// <summary>Tells whether a character's mods and Customize+ edits still are what was saved for it, and says what differs.</summary>
+public static class SetupWatch
+{
+    public const int FormatVersion = 1;
+    public const double PollSeconds = 2;
+    // plugins load one after another at login, each with its own data still to read; nothing is called a change before this has passed
+    public const double SettleSeconds = 20;
+    public const int TooltipLines = 6;
+    public const double SlowReadMs = 8;
+    public const string BarTitle = "XIV Helper setup";
+    // UIColor rows: orange and amber on every theme (game tables, 2026-12-01)
+    public const ushort ChangedColour = 500;
+    public const ushort UnknownColour = 540;
+    public const string SaveHint = "/helper setup save";
+
+    private const string Zero = "0 0 0";
+    private const string One = "1 1 1";
+    private const string ChildOwn = "ChildScaleIndependent";
+    private static readonly Dictionary<string, string> BoneFields = new()
+    {
+        ["Translation"] = "position",
+        ["Rotation"] = "rotation",
+        ["Scaling"] = "scale",
+        ["ChildScaling"] = "child scale",
+    };
+
+    private static readonly JsonSerializerOptions JsonOptions = new() { WriteIndented = true };
+
+    public static string FileName(ulong contentId) => $"setup-{contentId:X16}.json";
+
+    public static SetupCommand ParseCommand(string argument) => argument.Trim().ToLowerInvariant() switch
+    {
+        "" => SetupCommand.Show,
+        "save" => SetupCommand.Save,
+        "forget" => SetupCommand.Forget,
+        _ => SetupCommand.Invalid,
+    };
+
+    public static string ToJson(SetupSnapshot snapshot) => JsonSerializer.Serialize(snapshot, JsonOptions);
+
+    /// <summary>The saved setup, or the reason it cannot be used. A file of another format version is not guessed at, and
+    /// neither is one with a part missing: comparing against it would report changes that never happened.</summary>
+    public static (SetupSnapshot? Snapshot, string? Error) FromJson(string text)
+    {
+        SetupSnapshot? snapshot;
+        try
+        {
+            snapshot = JsonSerializer.Deserialize<SetupSnapshot>(text);
+        }
+        catch (Exception ex) when (ex is JsonException or NotSupportedException)
+        {
+            return (null, ex.Message);
+        }
+        if (snapshot is null) return (null, "the file is empty");
+        if (snapshot.Version != FormatVersion) return (null, $"it is format {snapshot.Version}, this build reads {FormatVersion}");
+        var whole = snapshot.Mods is not null && snapshot.Bones is not null && snapshot.Collection is not null && snapshot.CollectionId is not null
+                    && snapshot.Mods.Values.All(m => m is { Name: not null, Options: not null } && m.Options.Values.All(o => o is not null))
+                    && snapshot.Bones.Values.All(b => b is not null);
+        return whole ? (snapshot, null) : (null, "a part of it is missing");
+    }
+
+    public static SetupMod Mod(string name, int priority, IReadOnlyDictionary<string, List<string>>? options)
+    {
+        var mod = new SetupMod { Name = name, Priority = priority };
+        foreach (var (group, chosen) in options ?? new Dictionary<string, List<string>>())
+            mod.Options[group] = chosen.ToList();
+        return mod;
+    }
+
+    /// <summary>The bone edits of a Customize+ profile as it hands it out ("Bones": name to transform), one entry per
+    /// edited attribute. Customize+ leaves zero and false out of that text, so a vector that is missing is all zero: no
+    /// edit for a position or a rotation, a bone scaled to nothing for a scale. A bone Customize+ itself counts as
+    /// unedited is left out whole, as it is neither applied nor kept in the template file.</summary>
+    public static Dictionary<string, string> Bones(string profileJson)
+    {
+        var bones = new Dictionary<string, string>();
+        using var document = JsonDocument.Parse(profileJson);
+        if (document.RootElement.ValueKind != JsonValueKind.Object || !document.RootElement.TryGetProperty("Bones", out var list) || list.ValueKind != JsonValueKind.Object)
+            throw new FormatException("the profile has no bone list");
+        foreach (var bone in list.EnumerateObject())
+        {
+            if (bone.Value.ValueKind != JsonValueKind.Object) continue;
+            var vectors = new Dictionary<string, double[]>();
+            var entries = new Dictionary<string, string>();
+            var childOwn = false;
+            foreach (var field in bone.Value.EnumerateObject())
+            {
+                switch (field.Value.ValueKind)
+                {
+                    case JsonValueKind.Object:
+                        vectors[field.Name] = new[] { "X", "Y", "Z" }.Select(axis => field.Value.TryGetProperty(axis, out var v) && v.ValueKind == JsonValueKind.Number ? v.GetDouble() : 0).ToArray();
+                        break;
+                    case JsonValueKind.True:
+                        if (field.Name == ChildOwn) childOwn = true;
+                        entries[field.Name] = "on";
+                        break;
+                    case JsonValueKind.Number:
+                        entries[field.Name] = Number(field.Value.GetDouble());
+                        break;
+                }
+            }
+            double[] Vector(string name) => vectors.TryGetValue(name, out var found) ? found : new double[3];
+            // BoneTransform.IsEdited, as of Customize+ 2.2.1.3: its test for a bone it applies and keeps
+            var edited = Off(Vector("Translation"), 0, 0.00001) || Off(Vector("Rotation"), 0, 0.1) || Off(Vector("Scaling"), 1, 0.00001)
+                         || childOwn && Off(Vector("ChildScaling"), 1, 0.00001);
+            if (!edited) continue;
+            // a child scale is used only by a bone that scales its children on its own; a linked bone can carry a stale one in memory
+            if (!childOwn) vectors.Remove("ChildScaling");
+            else if (!vectors.ContainsKey("ChildScaling")) vectors["ChildScaling"] = new double[3];
+            if (!vectors.ContainsKey("Scaling")) vectors["Scaling"] = new double[3];
+            foreach (var (name, vector) in vectors)
+            {
+                var text = string.Join(" ", vector.Select(Number));
+                if (text != (name.Contains("Scal", StringComparison.Ordinal) ? One : Zero)) entries[name] = text;
+            }
+            foreach (var (name, value) in entries)
+                bones[$"{bone.Name} {(BoneFields.TryGetValue(name, out var label) ? label : name)}"] = value;
+        }
+        return bones;
+    }
+
+    private static bool Off(double[] vector, double neutral, double margin) => vector.Any(v => Math.Abs(v - neutral) > margin);
+
+    // four decimals: Customize+ shows three, and a float's own noise sits far below
+    private static string Number(double value)
+    {
+        var text = Math.Round(value, 4).ToString("0.####", CultureInfo.InvariantCulture);
+        return text == "-0" ? "0" : text;
+    }
+
+    /// <summary>Every way the live state differs from the saved one, in plain words; only the parts that could be read.</summary>
+    public static List<string> Differences(SetupSnapshot saved, SetupSnapshot now, SetupPart known = SetupPart.All)
+    {
+        var lines = new List<string>();
+        if (known.HasFlag(SetupPart.Penumbra)) Penumbra(saved, now, lines);
+        if (known.HasFlag(SetupPart.Mods) && saved.PenumbraLoaded && now.PenumbraLoaded) Mods(saved, now, lines);
+        if (known.HasFlag(SetupPart.Customize)) Customize(saved, now, lines);
+        // the switches of a plugin that is not loaded apply to nothing
+        if (known.HasFlag(SetupPart.Settings) && saved.CustomizeLoaded && now.CustomizeLoaded)
+        {
+            if (saved.CustomizeOn != now.CustomizeOn)
+                lines.Add($"Customize+ \"Enable Customize+\" is {OnOff(now.CustomizeOn)}, was {OnOff(saved.CustomizeOn)}");
+            if (saved.CustomizeHooksFailed != now.CustomizeHooksFailed)
+                lines.Add(now.CustomizeHooksFailed ? "Customize+ has disabled itself: a game hook failed" : "Customize+'s game hooks work, they had failed");
+            if (saved.RootEditing != now.RootEditing)
+                lines.Add($"Customize+ \"Root editing\" is {OnOff(now.RootEditing)}, was {OnOff(saved.RootEditing)}");
+        }
+        return lines;
+    }
+
+    private static void Penumbra(SetupSnapshot saved, SetupSnapshot now, List<string> lines)
+    {
+        if (saved.PenumbraLoaded != now.PenumbraLoaded)
+        {
+            lines.Add(now.PenumbraLoaded ? "Penumbra is loaded, was not" : "Penumbra is not loaded");
+            return;
+        }
+        if (!now.PenumbraLoaded) return;
+        if (saved.PenumbraOn != now.PenumbraOn)
+            lines.Add(now.PenumbraOn ? "Penumbra is switched on, was off" : "Penumbra is switched off");
+        if (saved.CollectionId != now.CollectionId)
+            lines.Add($"the collection is \"{now.Collection}\", was \"{saved.Collection}\"");
+    }
+
+    private static void Mods(SetupSnapshot saved, SetupSnapshot now, List<string> lines)
+    {
+        foreach (var key in saved.Mods.Keys.Union(now.Mods.Keys).OrderBy(k => k, StringComparer.Ordinal))
+        {
+            var had = saved.Mods.TryGetValue(key, out var before);
+            var has = now.Mods.TryGetValue(key, out var after);
+            if (had && !has) lines.Add($"mod \"{before!.Name}\" is off");
+            else if (!had && has) lines.Add($"mod \"{after!.Name}\" is on");
+            else if (before is not null && after is not null)
+            {
+                if (before.Priority != after.Priority)
+                    lines.Add($"mod \"{after.Name}\": priority {after.Priority}, was {before.Priority}");
+                foreach (var group in before.Options.Keys.Union(after.Options.Keys).OrderBy(g => g, StringComparer.Ordinal))
+                {
+                    var was = Chosen(before.Options, group);
+                    var isNow = Chosen(after.Options, group);
+                    if (was != isNow) lines.Add($"mod \"{after.Name}\": \"{group}\" is {isNow}, was {was}");
+                }
+            }
+        }
+    }
+
+    private static void Customize(SetupSnapshot saved, SetupSnapshot now, List<string> lines)
+    {
+        if (saved.CustomizeLoaded != now.CustomizeLoaded)
+        {
+            lines.Add(now.CustomizeLoaded ? "Customize+ is loaded, was not" : "Customize+ is not loaded");
+            return;
+        }
+        if (!now.CustomizeLoaded) return;
+        if (saved.Profile is not null && now.Profile is null)
+        {
+            lines.Add("no Customize+ profile is on for this character");
+            return;
+        }
+        if (saved.Profile is null && now.Profile is not null)
+            lines.Add("a Customize+ profile is on for this character, none was");
+        else if (saved.Profile != now.Profile)
+            lines.Add("a different Customize+ profile is on");
+        foreach (var key in saved.Bones.Keys.Union(now.Bones.Keys).OrderBy(k => k, StringComparer.Ordinal))
+        {
+            var had = saved.Bones.TryGetValue(key, out var before);
+            var has = now.Bones.TryGetValue(key, out var after);
+            if (had && !has) lines.Add($"Customize+ no longer sets {key} (was {before})");
+            else if (!had && has) lines.Add($"Customize+ now sets {key} to {after}");
+            else if (before != after) lines.Add($"Customize+ {key} is {after}, was {before}");
+        }
+    }
+
+    private static string Chosen(Dictionary<string, List<string>> options, string group)
+        => options.TryGetValue(group, out var chosen) && chosen.Count > 0 ? string.Join(" + ", chosen) : "nothing";
+
+    private static string OnOff(bool on) => on ? "on" : "off";
+
+    /// <summary>The verdict and the lines behind it. Shortly after a login or a load a difference is waited out, since
+    /// the watched plugins may still be starting; what could not be read is said, never passed as unchanged.</summary>
+    public static (SetupVerdict Verdict, IReadOnlyList<string> Lines) Judge(SetupSnapshot? saved, SetupReading reading, bool settling)
+    {
+        if (saved is null) return (SetupVerdict.Hidden, Array.Empty<string>());
+        var lines = Differences(saved, reading.Snapshot, reading.Known);
+        if (lines.Count > 0)
+        {
+            // the lines go to the log either way, so a difference that came and went at a login can be traced
+            if (settling) return (SetupVerdict.Checking, lines);
+            lines.AddRange(reading.Problems.Select(p => "not checked: " + p));
+            return (SetupVerdict.Changed, lines);
+        }
+        return reading.Problems.Count > 0 ? (SetupVerdict.Unknown, reading.Problems) : (SetupVerdict.Ok, Array.Empty<string>());
+    }
+
+    /// <summary>The info bar text and its UIColor row (0: the bar's own colour).</summary>
+    public static (string Text, ushort Colour) Bar(SetupVerdict verdict) => verdict switch
+    {
+        SetupVerdict.Ok => ("Setup OK", 0),
+        SetupVerdict.Changed => ("Setup changed", ChangedColour),
+        SetupVerdict.Unknown => ("Setup ?", UnknownColour),
+        SetupVerdict.Checking => ("Setup ...", 0),
+        _ => ("", 0),
+    };
+
+    public static string When(DateTime at) => at.ToString("d MMM HH:mm", CultureInfo.InvariantCulture);
+
+    public static string Tooltip(SetupVerdict verdict, IReadOnlyList<string> lines, DateTime savedAt)
+    {
+        switch (verdict)
+        {
+            case SetupVerdict.Ok:
+                return $"Mods and Customize+ edits are as saved on {When(savedAt)}.";
+            case SetupVerdict.Checking:
+                return "Just logged in or loaded: a difference seen now may only be a plugin still starting.";
+            case SetupVerdict.Changed:
+            case SetupVerdict.Unknown:
+                var shown = lines.Take(TooltipLines).ToList();
+                if (lines.Count > shown.Count) shown.Add($"and {lines.Count - shown.Count} more");
+                var head = verdict == SetupVerdict.Changed ? $"Changed since the setup was saved on {When(savedAt)}:" : "The setup could not be checked completely:";
+                var foot = verdict == SetupVerdict.Changed ? $"Click to list in chat. {SaveHint} keeps this state." : "Click to list in chat.";
+                return string.Join("\n", shown.Prepend(head).Append(foot));
+            default:
+                return "";
+        }
+    }
+
+    /// <summary>The chat lines for a click on the entry and for the command.</summary>
+    public static List<string> Report(SetupVerdict verdict, IReadOnlyList<string> lines, SetupSnapshot? saved)
+    {
+        switch (verdict)
+        {
+            case SetupVerdict.Ok:
+                return new List<string> { $"setup is as saved on {When(saved!.SavedAt)}: {Summary(saved)}." };
+            case SetupVerdict.Checking:
+                return new List<string> { "setup: just logged in or loaded, and a difference seen now may only be a plugin still starting; ask again in a few seconds." };
+            case SetupVerdict.Changed:
+                return lines.Select(l => "- " + l).Prepend($"setup changed since it was saved on {When(saved!.SavedAt)}:")
+                    .Append($"undo these to go back, or keep them with {SaveHint}.").ToList();
+            case SetupVerdict.Unknown:
+                return lines.Select(l => "- " + l).Prepend("setup could not be checked completely:").ToList();
+            default:
+                return new List<string> { $"no setup is saved for this character; {SaveHint} records the current one." };
+        }
+    }
+
+    public static string Summary(SetupSnapshot snapshot)
+    {
+        var parts = new List<string>();
+        if (!snapshot.PenumbraLoaded) parts.Add("Penumbra not loaded");
+        else
+        {
+            var names = snapshot.Mods.Values.Select(m => m.Name).OrderBy(n => n, StringComparer.Ordinal).ToList();
+            var mods = names.Count == 0 ? "no mods on" : $"{names.Count} mod(s) on ({string.Join("; ", names)})";
+            parts.Add($"collection \"{snapshot.Collection}\" with {mods}" + (snapshot.PenumbraOn ? "" : ", Penumbra switched off"));
+        }
+        if (!snapshot.CustomizeLoaded) parts.Add("Customize+ not loaded");
+        else
+        {
+            var bones = snapshot.Bones.Keys.Select(k => k.Split(' ')[0]).Distinct().Count();
+            parts.Add((snapshot.Profile is null ? "no Customize+ profile on" : $"Customize+ profile on with {bones} bone(s) edited")
+                      + (snapshot.CustomizeOn ? "" : ", \"Enable Customize+\" off") + (snapshot.CustomizeHooksFailed ? ", its game hooks failed" : ""));
+            parts.Add($"\"Root editing\" {OnOff(snapshot.RootEditing)}");
+        }
+        return string.Join("; ", parts);
+    }
+
+    public static string SavedLine(SetupSnapshot snapshot) => $"setup saved: {Summary(snapshot)}.";
+
+    /// <summary>Said with a save that has nothing of a plugin in it, since a later load of that plugin then reads as a change.</summary>
+    public static string? SavedWithout(SetupSnapshot snapshot)
+    {
+        var missing = new List<string>();
+        if (!snapshot.PenumbraLoaded) missing.Add("Penumbra");
+        if (!snapshot.CustomizeLoaded) missing.Add("Customize+");
+        return missing.Count == 0 ? null : $"{string.Join(" and ", missing)} was not loaded, so the saved setup holds nothing of it; load it and save again if that is not meant.";
+    }
+
+    public const string ForgottenLine = "setup forgotten for this character; its info bar entry is gone.";
+    public const string NothingToForgetLine = "no setup is saved for this character.";
+    public const string NotLoggedInLine = "setup: log in on a character first.";
+    public const string NotReadyLine = "setup: the character is still loading; try again in a moment.";
+    public const string UsageLine = "setup takes: nothing (how the setup is), save (record the current one), forget (stop watching this character).";
+
+    public static string NotSavedLine(IReadOnlyList<string> problems) => "setup not saved, it could not be read completely: " + string.Join("; ", problems) + ".";
+
+    public static string VerdictTrace(SetupVerdict verdict, IReadOnlyList<string> lines)
+        => lines.Count == 0 ? $"setup: {verdict}" : $"setup: {verdict}: {string.Join(" | ", lines)}";
+
+    public static string ReadTrace(SetupReading reading, double milliseconds)
+        => (reading.Problems.Count == 0 && reading.Known == SetupPart.All ? $"setup: reads: {Summary(reading.Snapshot)}" : $"setup: reads only {reading.Known}: {string.Join(" | ", reading.Problems)}")
+           + $" ({milliseconds.ToString("0.#", CultureInfo.InvariantCulture)} ms)";
+
+    public static string SlowTrace(double milliseconds) => $"setup: a look took {milliseconds.ToString("0.#", CultureInfo.InvariantCulture)} ms";
+}

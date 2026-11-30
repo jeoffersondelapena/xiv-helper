@@ -6,6 +6,7 @@ using Dalamud.Game.Chat;
 using Dalamud.Plugin.Services;
 using XIVHelper.Field;
 using XIVHelper.HotbarButton;
+using XIVHelper.Setup;
 
 namespace XIVHelper;
 
@@ -39,6 +40,7 @@ public sealed class Plugin : IDalamudPlugin
     private readonly ReviveWatcher? revive;
     private readonly HornReentry? horn;
     private readonly StanceWatcher? stance;
+    private readonly SetupWatcher? setup;
     private int busy;
     private DateTime? reminderShownAt;
     private DateTime lastReminderCheck = DateTime.MinValue;
@@ -47,7 +49,8 @@ public sealed class Plugin : IDalamudPlugin
     private string lastNotes = "";
 
     public Plugin(IDalamudPluginInterface pluginInterface, ICommandManager commands, IChatGui chat, IPluginLog log, IFramework framework, IClientState clientState, IObjectTable objects,
-                  ISigScanner sigScanner, IGameInteropProvider hooks, ITextureProvider textures, ICondition condition, IGameGui gameGui, IDataManager data)
+                  ISigScanner sigScanner, IGameInteropProvider hooks, ITextureProvider textures, ICondition condition, IGameGui gameGui, IDataManager data,
+                  IDtrBar dtrBar, IPlayerState playerState)
     {
         this.pluginInterface = pluginInterface;
         this.commands = commands;
@@ -102,6 +105,18 @@ public sealed class Plugin : IDalamudPlugin
             log.Error(ex, "the stance watch could not be set up");
             diag?.Write($"stance watch unavailable: {ex.GetType().Name}: {ex.Message}");
         }
+        try
+        {
+            setup = new SetupWatcher(pluginInterface, dtrBar, clientState, playerState, objects, condition, chat, log, diag is null ? null : diag.Write);
+            AttentionFile.Set(AttentionPath, "Setup", null);
+        }
+        catch (Exception ex)
+        {
+            // an entry that is not there reads as "nothing changed"; the note says it is the watch that is missing
+            log.Error(ex, "the setup watch could not be set up");
+            diag?.Write($"setup watch unavailable: {ex.GetType().Name}: {ex.Message}");
+            AttentionFile.Set(AttentionPath, "Setup", $"the setup indicator could not be set up at {DateTime.Now:HH:mm} ({ex.GetType().Name}: {ex.Message}); changed mods or Customize+ edits are not shown in the info bar");
+        }
 
         clientState.Login += OnLogin;
         clientState.TerritoryChanged += OnTerritoryChanged;
@@ -110,7 +125,7 @@ public sealed class Plugin : IDalamudPlugin
 
         commands.AddHandler(Command, new CommandInfo(OnCommand)
         {
-            HelpMessage = "status: how the parser and the renderer are; overlays fix: restart or load whichever of the two is unwell; button: the RSR hotbar button; horn on|off: go back into the horn after its timer; stance on|off: in an alliance raid, keep RSR from raising the tank stance while another tank has one",
+            HelpMessage = "status: how the parser and the renderer are; overlays fix: restart or load whichever of the two is unwell; button: the RSR hotbar button; horn on|off: go back into the horn after its timer; stance on|off: in an alliance raid, keep RSR from raising the tank stance while another tank has one; setup [save|forget]: whether this character's mods and Customize+ edits are still as saved",
         });
 
         try
@@ -147,6 +162,8 @@ public sealed class Plugin : IDalamudPlugin
         // first, and on its own: a hold must be released whatever else fails to unload
         try { stance?.Dispose(); }
         catch (Exception ex) { log.Error(ex, "the stance watch did not unload cleanly"); }
+        try { setup?.Dispose(); }
+        catch (Exception ex) { log.Error(ex, "the setup watch did not unload cleanly"); }
         rsrButton?.Dispose();
         RsrState.ZoneUse = null;
         frameWatch?.Dispose();
@@ -283,6 +300,7 @@ public sealed class Plugin : IDalamudPlugin
         revive?.Tick(now);
         horn?.Tick(now);
         stance?.Tick(now);
+        setup?.Tick(now);
         if ((now - lastReminderCheck).TotalSeconds < 60 || loginAt is not null || !clientState.IsLoggedIn)
             return;
         lastReminderCheck = now;
@@ -363,6 +381,12 @@ public sealed class Plugin : IDalamudPlugin
         if (words[0].Equals("stance", StringComparison.OrdinalIgnoreCase))
         {
             chat.Print("XIV Helper: " + (stance?.Command(words.Length > 1 ? words[1] : "") ?? "the stance watch could not be set up in this session; see the Dalamud log."));
+            return;
+        }
+        if (words[0].Equals("setup", StringComparison.OrdinalIgnoreCase))
+        {
+            foreach (var line in setup?.Command(words.Length > 1 ? words[1] : "") ?? new[] { "the setup watch could not be set up in this session; see the Dalamud log." })
+                chat.Print("XIV Helper: " + line);
             return;
         }
 

@@ -60,6 +60,16 @@ internal static class PluginControl
         return (type.GetProperty("DllFile", Any)?.GetValue(plugin) as FileInfo)?.FullName;
     }
 
+    /// <summary>The plugin object of a loaded plugin, or null while it is not loaded.</summary>
+    public static object? Instance(IDalamudPluginInterface pluginInterface, string internalName)
+    {
+        if (Find(pluginInterface, internalName) is not var (plugin, type)) return null;
+        if (type.GetProperty("IsLoaded", Any)?.GetValue(plugin) as bool? != true) return null;
+        // Dalamud's field name is its own business: the one plugin object in there is it
+        return type.GetField("instance", Any)?.GetValue(plugin)
+               ?? type.GetFields(Any).Select(f => f.IsStatic ? null : f.GetValue(plugin)).FirstOrDefault(v => v is IDalamudPlugin);
+    }
+
     /// <summary>Dalamud's record of an installed plugin and its type, or null when it is not installed.</summary>
     public static (object plugin, Type type)? Find(IDalamudPluginInterface pluginInterface, string internalName)
     {
