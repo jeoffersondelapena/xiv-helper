@@ -6,13 +6,18 @@ Renamed from Overlay Doctor on 2026-09-29: it now fronts the overlays, the Mac-s
 One in-game command that brings the ACT overlay stack back and relays the Mac's notes: `/helper`.
 
 ```
-/helper                how the IINACT parser and the Browsingway renderer are right now
+/helper                the plugin's window: the RSR hotbar button to drag out, and the character's setup with Save and Forget
+/helper overlays       how the IINACT parser and the Browsingway renderer are right now
 /helper overlays fix   restart whichever of the two is unwell, or load one that is missing (was /helper fix, then /helper overlays, until 2026-11-18)
-/helper button         a window with the RSR hotbar button to drag onto a hotbar slot
 /helper horn           re-entry into South or North Horn after its timer: off, on, now [north] (go in from Phantom Village at once), or the state
 /helper stance         the tank stance watch for alliance raids: off, on, or the state
-/helper setup          whether this character's mods and Customize+ edits are as saved: save, forget, or the state
+/helper setup          whether this character's mods and Customize+ edits are as saved, with every difference
 ```
+
+Until 2026-12-01 `/helper` alone printed the overlays' state and the window, then "XIV Helper: RSR button", opened with
+`/helper button`. The window now holds more than the button, so it took the bare command and the name "XIV Helper":
+`/helper` opens it, or closes it when it is open, and `/helper button` still only opens it. The words are parsed in
+`HelperCommands.cs` (tested).
 
 ## The RSR hotbar button
 
@@ -57,6 +62,8 @@ plugins) and reaches for Dalamud's plugin manager only to load a plugin that is 
 | `XIVHelper/Field/StanceWatcher.cs` | the half-second look at the zone's other tanks; reading RSR's action switches; the game, RSR and file side of the port |
 | `XIVHelper/Setup/SetupWatch.cs` | what a character's setup is, how two of them differ, the words for the info bar and the chat (pure, tested) |
 | `XIVHelper/Setup/SetupWatcher.cs` | reading Penumbra and Customize+, the saved setup per character, the server info bar entry |
+| `XIVHelper/HelperWindow.cs` | the window: the RSR button's part, the setup's state, Save and Forget with their questions |
+| `XIVHelper/HelperCommands.cs` | what the words after `/helper` ask for (pure, tested) |
 | `XIVHelper/DiagLog.cs` | the per-window diagnostic log and its once-a-minute heartbeat |
 | `XIVHelper.Tests/` | xunit; runs before every commit once the hook is enabled |
 
@@ -228,13 +235,26 @@ server info bar whether the live state still matches it:
 | Entry | Meaning |
 |---|---|
 | `Setup OK` | everything below is as saved |
-| `Setup changed` (orange) | something differs; the tooltip lists what, a click prints the full list to chat |
+| `Setup changed` (orange) | something differs; the tooltip lists what, a click opens the window with the full list |
 | `Setup ?` (amber) | a part could not be read, so it is not vouched for; the tooltip says which |
 | `Setup ...` | from a login until the first look, and while a difference is waited out: nothing is called changed in the first 20 s after a login, a load of this plugin, or a load or unload of Penumbra or Customize+, since a difference then may only be a plugin still starting |
 
-A character without a saved setup has no entry. `/helper setup save` records the current state as that character's
-setup and is also how a change made on purpose is kept; `/helper setup` prints the state, with every difference;
-`/helper setup forget` deletes the saved setup and with it the entry. The setup is a file per character in the config
+With "Name the template in the info bar" ticked in the window (on by default, kept in `setup-name.txt`, which every
+game window follows) the entry also names the Customize+ template in use, cut to 28 characters: `Setup OK: <name>` or
+`Setup changed: <name>`. It is the template (or templates, joined by "+") of the profile in use right now, so beside
+`Setup changed` it can be another one than the saved setup's; with Customize+ switched off or its hooks failed there
+is none to name. The name is shown and never compared, and renaming a template is no change. The tooltip names it in
+full.
+
+A character without a saved setup has no entry. The setup is saved and forgotten in the window (`/helper`): "Save the
+current state..." reads the state, asks first with the exact changes the save would keep, and writes what it showed;
+"Forget..." asks too and deletes the saved setup and with it the entry. Neither has a command, on purpose: a command
+is back on the chat line with one key and Enter, and a save repeated that way would overwrite the setup with whatever
+had gone wrong, unasked. `/helper setup save` and `forget` answer with where to do it. `/helper setup` prints the
+state, with every difference. A question is a small window of its own that opens beside the mouse, not under it, and
+an answer counts only for the character it was asked about and for two minutes; after that, and when the main window
+closes, the question is dropped. (It is not an ImGui pop-up: one of those left open while nothing draws it, as after a
+logout, keeps the mouse from the game.) The setup is a file per character in the config
 folder (`setup-<content id>.json`), and every window reads its own Penumbra and Customize+, so each window watches its
 own character.
 
@@ -268,12 +288,16 @@ same character; Customize+ applies the second, its call names the first.
 
 A part that cannot be read is never passed as unchanged: it turns the entry to `Setup ?`, and a watch that could not
 start at all leaves an attention note (source `Setup`). The call names and shapes are those of Penumbra 1.7.2.1 and
-Customize+ 2.2.1.3, as are the names inside Customize+ (`_services`, `PluginConfiguration`, `ProfileManager`,
-`HookingService`); after an update of either that renames one, the entry shows `Setup ?` with what failed. With only
+Customize+ 2.2.1.3, as are the names inside Customize+ (`_services`, `PluginConfiguration`, `ProfileManager` with its
+`Profiles`, `HookingService`); after an update of either that renames one, the entry shows `Setup ?` with what failed. With only
 Customize+'s inside out of reach the mods are still compared, and so is the profile as long as Customize+ names one
 (when it names none, the default profile cannot be asked about). Every change of verdict goes to the diagnostic log
 with its reasons (`setup: Changed: ...`), a difference waited out after a login included (`setup: Checking: ...`); once
-per login a line says what the build can read and how long a look took (`setup: reads: ... (0.4 ms)`), and a look over
-8 ms is noted once: each look asks Penumbra for the settings of every installed mod. The decisions and the wording are
-in `SetupWatch.cs` and tested; the reading in `SetupWatcher.cs` has not run in the game yet.
+per login a line says what the build can read (`setup: reads: ...`). What a look costs is logged too, since each one
+asks Penumbra for the settings of every installed mod: the first look of a session on its own (`setup: first look took
+N ms`; it pays for everything it touches being compiled, 131 ms on its first run), and every five minutes the count,
+mean and longest of the rest (`setup: 150 look(s), mean ..., longest ...`). The decisions and the wording are in
+`SetupWatch.cs` and tested. The reading in `SetupWatcher.cs` ran in the game on 2026-12-01: a save, then every mod and
+profile switched off and on again was reported within one look and matched Customize+'s own log; the window and the
+template name had not run yet when this was written.
 (2026-12-01)

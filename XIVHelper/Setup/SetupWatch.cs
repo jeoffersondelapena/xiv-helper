@@ -26,8 +26,7 @@ public enum SetupPart
 public enum SetupCommand
 {
     Show,
-    Save,
-    Forget,
+    InWindow,   // save and forget: asked for by command, done only in the window
     Invalid,
 }
 
@@ -73,12 +72,16 @@ public static class SetupWatch
     // plugins load one after another at login, each with its own data still to read; nothing is called a change before this has passed
     public const double SettleSeconds = 20;
     public const int TooltipLines = 6;
-    public const double SlowReadMs = 8;
+    public const double StatsSeconds = 300;
+    // a question left standing is answered against a state nobody is looking at any more
+    public const double QuestionSeconds = 120;
+    public const int NameLength = 28;
     public const string BarTitle = "XIV Helper setup";
     // UIColor rows: orange and amber on every theme (game tables, 2026-12-01)
     public const ushort ChangedColour = 500;
     public const ushort UnknownColour = 540;
-    public const string SaveHint = "/helper setup save";
+    public const string KeepHint = "/helper, then Save";
+    public const string NameFile = "setup-name.txt";
 
     private const string Zero = "0 0 0";
     private const string One = "1 1 1";
@@ -98,10 +101,13 @@ public static class SetupWatch
     public static SetupCommand ParseCommand(string argument) => argument.Trim().ToLowerInvariant() switch
     {
         "" => SetupCommand.Show,
-        "save" => SetupCommand.Save,
-        "forget" => SetupCommand.Forget,
+        "save" or "forget" => SetupCommand.InWindow,
         _ => SetupCommand.Invalid,
     };
+
+    // the name in the bar is on unless the file says off
+    public static bool ReadNameSwitch(bool fileExists, string? firstLine)
+        => !fileExists || !string.Equals(firstLine?.Trim(), "off", StringComparison.OrdinalIgnoreCase);
 
     public static string ToJson(SetupSnapshot snapshot) => JsonSerializer.Serialize(snapshot, JsonOptions);
 
@@ -299,24 +305,57 @@ public static class SetupWatch
         return reading.Problems.Count > 0 ? (SetupVerdict.Unknown, reading.Problems) : (SetupVerdict.Ok, Array.Empty<string>());
     }
 
-    /// <summary>The info bar text and its UIColor row (0: the bar's own colour).</summary>
-    public static (string Text, ushort Colour) Bar(SetupVerdict verdict) => verdict switch
+    /// <summary>The info bar text and its UIColor row (0: the bar's own colour). With <paramref name="template"/> the
+    /// Customize+ template in use right now is named after the verdict, cut to a length the bar can carry.</summary>
+    public static (string Text, ushort Colour) Bar(SetupVerdict verdict, string? template = null)
     {
-        SetupVerdict.Ok => ("Setup OK", 0),
-        SetupVerdict.Changed => ("Setup changed", ChangedColour),
-        SetupVerdict.Unknown => ("Setup ?", UnknownColour),
-        SetupVerdict.Checking => ("Setup ...", 0),
-        _ => ("", 0),
-    };
+        var (text, colour) = verdict switch
+        {
+            SetupVerdict.Ok => ("Setup OK", (ushort)0),
+            SetupVerdict.Changed => ("Setup changed", ChangedColour),
+            SetupVerdict.Unknown => ("Setup ?", UnknownColour),
+            SetupVerdict.Checking => ("Setup ...", (ushort)0),
+            _ => ("", (ushort)0),
+        };
+        // named only beside a verdict that was reached: while waiting or half blind the name may be as unsure as the rest
+        var named = verdict is SetupVerdict.Ok or SetupVerdict.Changed && !string.IsNullOrWhiteSpace(template);
+        return named ? ($"{text}: {Short(template!.Trim())}", colour) : (text, colour);
+    }
+
+    public static string Short(string name)
+    {
+        if (name.Length <= NameLength) return name;
+        var cut = NameLength - 3;
+        // not between the two halves of one character
+        if (char.IsHighSurrogate(name[cut - 1])) cut--;
+        return name[..cut].TrimEnd() + "...";
+    }
+
+    /// <summary>Why an answer to a Save or Forget question must not be acted on, or null when it may: the question
+    /// belongs to the character and the moment it was asked for.</summary>
+    public static string? Refusal(ulong askedFor, ulong current, DateTime askedAt, DateTime now)
+    {
+        if (askedFor == 0 || current == 0) return "no character is logged in";
+        if (askedFor != current) return "another character is logged in than the one the question was about";
+        return (now - askedAt).TotalSeconds > QuestionSeconds ? "the question was asked too long ago; ask again" : null;
+    }
+
+    /// <summary>The templates of the profile in use, as one name; null when there is none to name.</summary>
+    public static string? TemplateName(IEnumerable<string> templates)
+    {
+        var names = templates.Where(n => !string.IsNullOrWhiteSpace(n)).Select(n => n.Trim()).ToList();
+        return names.Count == 0 ? null : string.Join(" + ", names);
+    }
 
     public static string When(DateTime at) => at.ToString("d MMM HH:mm", CultureInfo.InvariantCulture);
 
-    public static string Tooltip(SetupVerdict verdict, IReadOnlyList<string> lines, DateTime savedAt)
+    public static string Tooltip(SetupVerdict verdict, IReadOnlyList<string> lines, DateTime savedAt, string? template = null)
     {
+        var uses = string.IsNullOrWhiteSpace(template) ? "" : $"\nCustomize+ template in use: {template}";
         switch (verdict)
         {
             case SetupVerdict.Ok:
-                return $"Mods and Customize+ edits are as saved on {When(savedAt)}.";
+                return $"Mods and Customize+ edits are as saved on {When(savedAt)}.{uses}\nClick for the window.";
             case SetupVerdict.Checking:
                 return "Just logged in or loaded: a difference seen now may only be a plugin still starting.";
             case SetupVerdict.Changed:
@@ -324,8 +363,8 @@ public static class SetupWatch
                 var shown = lines.Take(TooltipLines).ToList();
                 if (lines.Count > shown.Count) shown.Add($"and {lines.Count - shown.Count} more");
                 var head = verdict == SetupVerdict.Changed ? $"Changed since the setup was saved on {When(savedAt)}:" : "The setup could not be checked completely:";
-                var foot = verdict == SetupVerdict.Changed ? $"Click to list in chat. {SaveHint} keeps this state." : "Click to list in chat.";
-                return string.Join("\n", shown.Prepend(head).Append(foot));
+                var foot = verdict == SetupVerdict.Changed ? "Click for the window: it lists everything and can keep this state." : "Click for the window.";
+                return string.Join("\n", shown.Prepend(head).Append(foot)) + uses;
             default:
                 return "";
         }
@@ -342,11 +381,11 @@ public static class SetupWatch
                 return new List<string> { "setup: just logged in or loaded, and a difference seen now may only be a plugin still starting; ask again in a few seconds." };
             case SetupVerdict.Changed:
                 return lines.Select(l => "- " + l).Prepend($"setup changed since it was saved on {When(saved!.SavedAt)}:")
-                    .Append($"undo these to go back, or keep them with {SaveHint}.").ToList();
+                    .Append($"undo these to go back, or keep them: {KeepHint}.").ToList();
             case SetupVerdict.Unknown:
                 return lines.Select(l => "- " + l).Prepend("setup could not be checked completely:").ToList();
             default:
-                return new List<string> { $"no setup is saved for this character; {SaveHint} records the current one." };
+                return new List<string> { $"no setup is saved for this character; {KeepHint}, records the current one." };
         }
     }
 
@@ -386,16 +425,37 @@ public static class SetupWatch
     public const string NothingToForgetLine = "no setup is saved for this character.";
     public const string NotLoggedInLine = "setup: log in on a character first.";
     public const string NotReadyLine = "setup: the character is still loading; try again in a moment.";
-    public const string UsageLine = "setup takes: nothing (how the setup is), save (record the current one), forget (stop watching this character).";
+    public const string UsageLine = "setup takes no word: it says how the setup is. Saving and forgetting are in the window (/helper).";
+    // a command line recalled from the chat history with one key would otherwise overwrite the saved setup unasked
+    public const string InWindowLine = "setup is saved and forgotten in the window (/helper), which asks first; no command does it.";
 
     public static string NotSavedLine(IReadOnlyList<string> problems) => "setup not saved, it could not be read completely: " + string.Join("; ", problems) + ".";
+
+    /// <summary>What a press on Save would do, for the question the window asks first: the changes it would keep, or
+    /// the state it would record when nothing is saved yet. <c>Anything</c> is false when a save would change nothing.</summary>
+    public static (string Head, IReadOnlyList<string> Lines, bool Anything) SaveQuestion(SetupSnapshot? saved, SetupSnapshot now)
+    {
+        if (saved is null) return ("Record this as the character's setup?", new[] { Summary(now) }, true);
+        var lines = Differences(saved, now);
+        return lines.Count == 0
+            ? ($"Nothing differs from the setup saved on {When(saved.SavedAt)}.", Array.Empty<string>(), false)
+            : ($"Keep these changes as the character's setup? They replace what was saved on {When(saved.SavedAt)}.", lines, true);
+    }
+
+    public const string ForgetQuestion = "Forget this character's setup? Its info bar entry goes away and nothing is watched until a new one is saved.";
 
     public static string VerdictTrace(SetupVerdict verdict, IReadOnlyList<string> lines)
         => lines.Count == 0 ? $"setup: {verdict}" : $"setup: {verdict}: {string.Join(" | ", lines)}";
 
     public static string ReadTrace(SetupReading reading, double milliseconds)
         => (reading.Problems.Count == 0 && reading.Known == SetupPart.All ? $"setup: reads: {Summary(reading.Snapshot)}" : $"setup: reads only {reading.Known}: {string.Join(" | ", reading.Problems)}")
-           + $" ({milliseconds.ToString("0.#", CultureInfo.InvariantCulture)} ms)";
+           + $" ({Ms(milliseconds)} ms)";
 
-    public static string SlowTrace(double milliseconds) => $"setup: a look took {milliseconds.ToString("0.#", CultureInfo.InvariantCulture)} ms";
+    /// <summary>What the looks of the last stretch cost; the first look of a session is the dear one and is logged on its own.</summary>
+    public static string StatsTrace(int looks, double totalMs, double longestMs)
+        => $"setup: {looks} look(s), mean {Ms(looks == 0 ? 0 : totalMs / looks)} ms, longest {Ms(longestMs)} ms";
+
+    public static string FirstLookTrace(double milliseconds) => $"setup: first look took {Ms(milliseconds)} ms";
+
+    private static string Ms(double milliseconds) => milliseconds.ToString("0.##", CultureInfo.InvariantCulture);
 }

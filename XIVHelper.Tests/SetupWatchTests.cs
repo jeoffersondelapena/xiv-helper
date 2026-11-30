@@ -343,16 +343,19 @@ public class SetupWatchTests
     [Fact]
     public void The_tooltip_lists_the_first_changes_and_counts_the_rest()
     {
-        Assert.Equal("Mods and Customize+ edits are as saved on 1 Dec 02:40.", SetupWatch.Tooltip(SetupVerdict.Ok, Nothing, SavedAt));
+        Assert.Equal("Mods and Customize+ edits are as saved on 1 Dec 02:40.\nClick for the window.", SetupWatch.Tooltip(SetupVerdict.Ok, Nothing, SavedAt));
+        Assert.Equal("Mods and Customize+ edits are as saved on 1 Dec 02:40.\nCustomize+ template in use: Tall\nClick for the window.",
+            SetupWatch.Tooltip(SetupVerdict.Ok, Nothing, SavedAt, "Tall"));
         var many = Enumerable.Range(1, SetupWatch.TooltipLines + 3).Select(i => $"change {i}").ToList();
         var tooltip = SetupWatch.Tooltip(SetupVerdict.Changed, many, SavedAt).Split('\n');
         Assert.Equal("Changed since the setup was saved on 1 Dec 02:40:", tooltip[0]);
         Assert.Equal("change 1", tooltip[1]);
         Assert.Equal($"change {SetupWatch.TooltipLines}", tooltip[SetupWatch.TooltipLines]);
         Assert.Equal("and 3 more", tooltip[SetupWatch.TooltipLines + 1]);
-        Assert.Equal("Click to list in chat. /helper setup save keeps this state.", tooltip[^1]);
+        Assert.Equal("Click for the window: it lists everything and can keep this state.", tooltip[^1]);
         Assert.Equal(SetupWatch.TooltipLines + 3, tooltip.Length);
-        Assert.Equal("The setup could not be checked completely:\nboom\nClick to list in chat.", SetupWatch.Tooltip(SetupVerdict.Unknown, new[] { "boom" }, SavedAt));
+        Assert.Equal("The setup could not be checked completely:\nboom\nClick for the window.", SetupWatch.Tooltip(SetupVerdict.Unknown, new[] { "boom" }, SavedAt));
+        Assert.EndsWith("\nCustomize+ template in use: Other", SetupWatch.Tooltip(SetupVerdict.Changed, many, SavedAt, "Other"));
     }
 
     [Fact]
@@ -362,10 +365,10 @@ public class SetupWatchTests
         {
             "setup changed since it was saved on 1 Dec 02:40:",
             "- mod \"Skin\" is off",
-            "undo these to go back, or keep them with /helper setup save.",
+            "undo these to go back, or keep them: /helper, then Save.",
         }, SetupWatch.Report(SetupVerdict.Changed, new[] { "mod \"Skin\" is off" }, Saved()));
         Assert.Equal(new[] { "setup could not be checked completely:", "- boom" }, SetupWatch.Report(SetupVerdict.Unknown, new[] { "boom" }, null));
-        Assert.Equal(new[] { "no setup is saved for this character; /helper setup save records the current one." }, SetupWatch.Report(SetupVerdict.Hidden, Nothing, null));
+        Assert.Equal(new[] { "no setup is saved for this character; /helper, then Save, records the current one." }, SetupWatch.Report(SetupVerdict.Hidden, Nothing, null));
         Assert.StartsWith("setup is as saved on 1 Dec 02:40: collection \"Main look\"", Assert.Single(SetupWatch.Report(SetupVerdict.Ok, Nothing, Saved())));
     }
 
@@ -390,13 +393,85 @@ public class SetupWatchTests
     }
 
     [Fact]
-    public void The_command_takes_save_forget_or_nothing()
+    public void The_command_only_tells_and_sends_a_save_or_a_forget_to_the_window()
     {
         Assert.Equal(SetupCommand.Show, SetupWatch.ParseCommand(""));
         Assert.Equal(SetupCommand.Show, SetupWatch.ParseCommand("  "));
-        Assert.Equal(SetupCommand.Save, SetupWatch.ParseCommand(" Save "));
-        Assert.Equal(SetupCommand.Forget, SetupWatch.ParseCommand("forget"));
+        // a command line recalled from the chat history must not be able to overwrite the saved setup
+        Assert.Equal(SetupCommand.InWindow, SetupWatch.ParseCommand(" Save "));
+        Assert.Equal(SetupCommand.InWindow, SetupWatch.ParseCommand("forget"));
         Assert.Equal(SetupCommand.Invalid, SetupWatch.ParseCommand("restore"));
+        Assert.Contains("/helper", SetupWatch.InWindowLine);
+        Assert.DoesNotContain(Enum.GetNames<SetupCommand>(), n => n is "Save" or "Forget");
+    }
+
+    [Fact]
+    public void The_question_before_a_save_shows_exactly_what_the_save_would_keep()
+    {
+        var (head, lines, anything) = SetupWatch.SaveQuestion(null, Saved());
+        Assert.True(anything);
+        Assert.Equal("Record this as the character's setup?", head);
+        Assert.Equal(new[] { SetupWatch.Summary(Saved()) }, lines);
+
+        (head, lines, anything) = SetupWatch.SaveQuestion(Saved(), Now(n => n.Mods.Remove("skin")));
+        Assert.True(anything);
+        Assert.Equal("Keep these changes as the character's setup? They replace what was saved on 1 Dec 02:40.", head);
+        Assert.Equal(new[] { "mod \"Skin\" is off" }, lines);
+
+        (head, lines, anything) = SetupWatch.SaveQuestion(Saved(), Now());
+        Assert.False(anything);
+        Assert.Equal("Nothing differs from the setup saved on 1 Dec 02:40.", head);
+        Assert.Empty(lines);
+    }
+
+    [Fact]
+    public void The_bar_can_name_the_template_in_use_and_cuts_a_long_name()
+    {
+        Assert.Equal(("Setup OK: Tall", (ushort)0), SetupWatch.Bar(SetupVerdict.Ok, "Tall"));
+        Assert.Equal(("Setup changed: Other body", SetupWatch.ChangedColour), SetupWatch.Bar(SetupVerdict.Changed, " Other body "));
+        Assert.Equal(("Setup OK", (ushort)0), SetupWatch.Bar(SetupVerdict.Ok, null));
+        Assert.Equal(("Setup OK", (ushort)0), SetupWatch.Bar(SetupVerdict.Ok, "  "));
+        Assert.Equal(("", (ushort)0), SetupWatch.Bar(SetupVerdict.Hidden, "Tall"));
+        // while waiting, or with a part unread, the name is as unsure as the rest and stays out
+        Assert.Equal(("Setup ...", (ushort)0), SetupWatch.Bar(SetupVerdict.Checking, "Tall"));
+        Assert.Equal(("Setup ?", SetupWatch.UnknownColour), SetupWatch.Bar(SetupVerdict.Unknown, "Tall"));
+        var longName = new string('a', SetupWatch.NameLength + 10);
+        var shown = SetupWatch.Bar(SetupVerdict.Ok, longName).Text;
+        Assert.Equal("Setup OK: " + new string('a', SetupWatch.NameLength - 3) + "...", shown);
+        Assert.Equal(new string('b', SetupWatch.NameLength), SetupWatch.Short(new string('b', SetupWatch.NameLength)));
+        // a character made of two units is not cut in half
+        var paired = new string('c', SetupWatch.NameLength - 4) + "\U0001F407" + new string('c', 10);
+        Assert.Equal(new string('c', SetupWatch.NameLength - 4) + "...", SetupWatch.Short(paired));
+    }
+
+    [Fact]
+    public void An_answer_counts_only_for_the_character_and_the_moment_it_was_asked_for()
+    {
+        var asked = new DateTime(2026, 12, 1, 3, 0, 0, DateTimeKind.Utc);
+        Assert.Null(SetupWatch.Refusal(7, 7, asked, asked.AddSeconds(5)));
+        Assert.Null(SetupWatch.Refusal(7, 7, asked, asked.AddSeconds(SetupWatch.QuestionSeconds)));
+        Assert.Equal("another character is logged in than the one the question was about", SetupWatch.Refusal(7, 8, asked, asked.AddSeconds(5)));
+        Assert.Equal("no character is logged in", SetupWatch.Refusal(7, 0, asked, asked.AddSeconds(5)));
+        Assert.Equal("no character is logged in", SetupWatch.Refusal(0, 0, asked, asked.AddSeconds(5)));
+        Assert.Equal("the question was asked too long ago; ask again", SetupWatch.Refusal(7, 7, asked, asked.AddSeconds(SetupWatch.QuestionSeconds + 1)));
+    }
+
+    [Fact]
+    public void A_profile_with_several_templates_is_named_by_all_of_them()
+    {
+        Assert.Equal("Tall", SetupWatch.TemplateName(new[] { "Tall" }));
+        Assert.Equal("Tall + Wide", SetupWatch.TemplateName(new[] { " Tall ", "", "Wide" }));
+        Assert.Null(SetupWatch.TemplateName(Array.Empty<string>()));
+        Assert.Null(SetupWatch.TemplateName(new[] { " " }));
+    }
+
+    [Fact]
+    public void The_name_in_the_bar_is_on_unless_the_file_says_off()
+    {
+        Assert.True(SetupWatch.ReadNameSwitch(false, null));
+        Assert.True(SetupWatch.ReadNameSwitch(true, "on"));
+        Assert.True(SetupWatch.ReadNameSwitch(true, null));
+        Assert.False(SetupWatch.ReadNameSwitch(true, " OFF "));
     }
 
     [Fact]
@@ -416,9 +491,16 @@ public class SetupWatchTests
     [Fact]
     public void The_once_a_login_log_line_says_what_was_read_and_how_long_it_took()
     {
-        Assert.Equal("setup: reads: " + SetupWatch.Summary(Saved()) + " (0.4 ms)", SetupWatch.ReadTrace(Reading(Saved()), 0.42));
+        Assert.Equal("setup: reads: " + SetupWatch.Summary(Saved()) + " (0.42 ms)", SetupWatch.ReadTrace(Reading(Saved()), 0.42));
         Assert.Equal("setup: reads only Penumbra, Mods: Customize+ could not be read (boom) (12 ms)",
             SetupWatch.ReadTrace(Reading(Saved(), SetupPart.Penumbra | SetupPart.Mods, "Customize+ could not be read (boom)"), 12.0));
-        Assert.Equal("setup: a look took 9.5 ms", SetupWatch.SlowTrace(9.5));
+    }
+
+    [Fact]
+    public void The_five_minute_log_line_gives_the_mean_and_the_longest_look()
+    {
+        Assert.Equal("setup: 150 look(s), mean 0.5 ms, longest 2.25 ms", SetupWatch.StatsTrace(150, 75, 2.25));
+        Assert.Equal("setup: 0 look(s), mean 0 ms, longest 0 ms", SetupWatch.StatsTrace(0, 0, 0));
+        Assert.Equal("setup: first look took 130.6 ms", SetupWatch.FirstLookTrace(130.6));
     }
 }

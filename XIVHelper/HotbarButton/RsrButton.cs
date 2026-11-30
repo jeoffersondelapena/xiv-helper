@@ -22,7 +22,6 @@ public sealed unsafe class RsrButton : IDisposable
     private const string SigReceiveEvent = "48 89 5C 24 ?? 48 89 6C 24 ?? 48 89 74 24 ?? 48 89 7C 24 ?? 41 56 48 83 EC 20 48 8B 7C 24 ?? 48 8B D9";
     private const string SigIsActionReplaceable = "40 53 48 83 EC 20 8B D9 48 8B 0D ?? ?? ?? ?? E8 ?? ?? ?? ?? 48 85 C0 74 1F";
 
-    private readonly IDalamudPluginInterface pluginInterface;
     private readonly ICommandManager commands;
     private readonly IClientState client;
     private readonly IObjectTable objects;
@@ -36,13 +35,11 @@ public sealed unsafe class RsrButton : IDisposable
     private readonly Hook<UseActionDelegate> useActionHook;
     private readonly Hook<AddonActionBarBase.Delegates.ReceiveEvent> receiveEventHook;
     private (int Hotbar, int Slot)? hoveredSlot;
-    private bool windowOpen;
     private bool dragging;
 
     public RsrButton(IDalamudPluginInterface pluginInterface, ISigScanner sig, IGameInteropProvider hooks, ITextureProvider textures,
                      IFramework framework, ICommandManager commands, IClientState client, IObjectTable objects, IPluginLog log, Action<string>? trace = null)
     {
-        this.pluginInterface = pluginInterface;
         this.commands = commands;
         this.client = client;
         this.objects = objects;
@@ -72,17 +69,13 @@ public sealed unsafe class RsrButton : IDisposable
         replaceableHook.Enable();
         useActionHook.Enable();
         receiveEventHook.Enable();
-        pluginInterface.UiBuilder.Draw += Draw;
     }
 
     /// <summary>The action a Toggle slot shows: the On icon while RSR runs, the Off icon otherwise.</summary>
     public static uint Shown(bool? running) => running == true ? On : Off;
 
-    public void OpenWindow() => windowOpen = true;
-
     public void Dispose()
     {
-        pluginInterface.UiBuilder.Draw -= Draw;
         framework.Update -= Refresh;
         RsrState.Probe = null;
         adjustedHook.Dispose();
@@ -136,27 +129,26 @@ public sealed unsafe class RsrButton : IDisposable
         receiveEventHook.Original(self, eventType, eventParam, atkEvent, atkEventData);
     }
 
-    private void Draw()
+    /// <summary>The button's part of the plugin's window: the state and the icon to drag onto a hotbar.</summary>
+    public void DrawSection()
     {
-        if (!windowOpen)
-            return;
-        if (ImGui.Begin("XIV Helper: RSR button", ref windowOpen, ImGuiWindowFlags.AlwaysAutoResize))
+        var state = running switch { true => "Running", false => "Off", null => "RSR not loaded" };
+        ImGui.TextUnformatted($"Rotation Solver Reborn: {state}");
+        ImGui.TextUnformatted("Drag this icon onto a hotbar slot. The slot then shows the state and a press flips it.");
+        if (manager.IconTextures.TryGetValue(ToggleIcon, out var tex) && tex.TryGetWrap(out var wrap, out _))
         {
-            var state = running switch { true => "Running", false => "Off", null => "RSR not loaded" };
-            ImGui.TextUnformatted($"Rotation Solver Reborn: {state}");
-            ImGui.TextUnformatted("Drag this icon onto a hotbar slot. The slot then shows the state and a press flips it.");
-            if (manager.IconTextures.TryGetValue(ToggleIcon, out var tex) && tex.TryGetWrap(out var wrap, out _))
-            {
-                // a button, not a plain image: only an interactive item takes the mouse press, a plain one lets it move the window
-                ImGui.PushID("rsrDrag");
-                ImGui.ImageButton(wrap.Handle, new Vector2(64, 64));
-                ImGui.PopID();
-                if (ImGui.IsItemActive() && ImGui.IsMouseDragging(ImGuiMouseButton.Left, 2f))
-                    dragging = true;
-            }
+            // a button, not a plain image: only an interactive item takes the mouse press, a plain one lets it move the window
+            ImGui.PushID("rsrDrag");
+            ImGui.ImageButton(wrap.Handle, new Vector2(64, 64));
+            ImGui.PopID();
+            if (ImGui.IsItemActive() && ImGui.IsMouseDragging(ImGuiMouseButton.Left, 2f))
+                dragging = true;
         }
-        ImGui.End();
+    }
 
+    /// <summary>The icon under the mouse while it is dragged, and the drop; every frame, outside the window.</summary>
+    public void DrawDrag()
+    {
         if (!dragging)
             return;
         if (manager.IconTextures.TryGetValue(ToggleIcon, out var dragTex) && dragTex.TryGetWrap(out var dragWrap, out _))

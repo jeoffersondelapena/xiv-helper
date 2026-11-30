@@ -41,6 +41,7 @@ public sealed class Plugin : IDalamudPlugin
     private readonly HornReentry? horn;
     private readonly StanceWatcher? stance;
     private readonly SetupWatcher? setup;
+    private readonly HelperWindow window;
     private int busy;
     private DateTime? reminderShownAt;
     private DateTime lastReminderCheck = DateTime.MinValue;
@@ -123,11 +124,6 @@ public sealed class Plugin : IDalamudPlugin
         chat.ChatMessage += OnChatMessage;
         framework.Update += OnUpdate;
 
-        commands.AddHandler(Command, new CommandInfo(OnCommand)
-        {
-            HelpMessage = "status: how the parser and the renderer are; overlays fix: restart or load whichever of the two is unwell; button: the RSR hotbar button; horn on|off: go back into the horn after its timer; stance on|off: in an alliance raid, keep RSR from raising the tank stance while another tank has one; setup [save|forget]: whether this character's mods and Customize+ edits are still as saved",
-        });
-
         try
         {
             rsrButton = new RsrButton(pluginInterface, sigScanner, hooks, textures, framework, commands, clientState, objects, log, diag is null ? null : diag.Write);
@@ -140,15 +136,15 @@ public sealed class Plugin : IDalamudPlugin
             diag?.Write($"RSR button unavailable: {ex.GetType().Name}: {ex.Message}");
             AttentionFile.Set(AttentionPath, "RSRButton", $"the RSR hotbar button could not be set up at {DateTime.Now:HH:mm} ({ex.GetType().Name}: {ex.Message})");
         }
-        pluginInterface.UiBuilder.OpenMainUi += OpenButtonWindow;
-    }
-
-    private void OpenButtonWindow()
-    {
-        if (rsrButton is null)
-            chat.PrintError("XIV Helper: the RSR button could not be set up in this session; see the Dalamud log.");
-        else
-            rsrButton.OpenWindow();
+        window = new HelperWindow(rsrButton, setup, diag is null ? null : diag.Write);
+        if (setup is not null) setup.OpenWindow = window.Open;
+        pluginInterface.UiBuilder.Draw += window.Draw;
+        pluginInterface.UiBuilder.OpenMainUi += window.Open;
+        // last: the plugin is built off the game's thread, and a command typed meanwhile needs everything above
+        commands.AddHandler(Command, new CommandInfo(OnCommand)
+        {
+            HelpMessage = HelperCommands.Help,
+        });
     }
 
     public void Dispose()
@@ -158,7 +154,8 @@ public sealed class Plugin : IDalamudPlugin
         clientState.TerritoryChanged -= OnTerritoryChanged;
         framework.Update -= OnUpdate;
         commands.RemoveHandler(Command);
-        pluginInterface.UiBuilder.OpenMainUi -= OpenButtonWindow;
+        pluginInterface.UiBuilder.OpenMainUi -= window.Open;
+        pluginInterface.UiBuilder.Draw -= window.Draw;
         // first, and on its own: a hold must be released whatever else fails to unload
         try { stance?.Dispose(); }
         catch (Exception ex) { log.Error(ex, "the stance watch did not unload cleanly"); }
@@ -367,39 +364,34 @@ public sealed class Plugin : IDalamudPlugin
 
     private void OnCommand(string command, string args)
     {
-        if (args.Trim() == "button")
+        var (what, rest) = HelperCommands.Parse(args);
+        switch (what)
         {
-            OpenButtonWindow();
-            return;
-        }
-        if (args.Trim().StartsWith("horn", StringComparison.OrdinalIgnoreCase))
-        {
-            chat.Print("XIV Helper: " + (horn?.Command(args.Trim().Substring(4)) ?? "the re-entry watch could not be set up in this session; see the Dalamud log."));
-            return;
-        }
-        var words = args.Trim().Split(' ', 2, StringSplitOptions.TrimEntries);
-        if (words[0].Equals("stance", StringComparison.OrdinalIgnoreCase))
-        {
-            chat.Print("XIV Helper: " + (stance?.Command(words.Length > 1 ? words[1] : "") ?? "the stance watch could not be set up in this session; see the Dalamud log."));
-            return;
-        }
-        if (words[0].Equals("setup", StringComparison.OrdinalIgnoreCase))
-        {
-            foreach (var line in setup?.Command(words.Length > 1 ? words[1] : "") ?? new[] { "the setup watch could not be set up in this session; see the Dalamud log." })
-                chat.Print("XIV Helper: " + line);
-            return;
+            case HelperCommand.Window:
+                window.Toggle();
+                return;
+            case HelperCommand.OpenWindow:
+                window.Open();
+                return;
+            case HelperCommand.Horn:
+                chat.Print("XIV Helper: " + (horn?.Command(rest) ?? "the re-entry watch could not be set up in this session; see the Dalamud log."));
+                return;
+            case HelperCommand.Stance:
+                chat.Print("XIV Helper: " + (stance?.Command(rest) ?? "the stance watch could not be set up in this session; see the Dalamud log."));
+                return;
+            case HelperCommand.Setup:
+                foreach (var line in setup?.Command(rest) ?? new[] { "the setup watch could not be set up in this session; see the Dalamud log." })
+                    chat.Print("XIV Helper: " + line);
+                return;
+            case HelperCommand.Unknown:
+                chat.Print("XIV Helper: " + HelperCommands.UnknownLine(args));
+                return;
         }
 
         var (iinact, browsingway) = Probe();
         chat.Print($"XIV Helper: {Doctor.Summary(iinact, browsingway)}.");
         diag?.Write($"/helper {args.Trim()}: {Doctor.Summary(iinact, browsingway)}");
-        if (!Doctor.IsRepair(args))
-        {
-            // "fix", then "overlays", until 2026-11-18: a macro still sending one would otherwise read the status and wonder
-            if (args.Trim().Length > 0)
-                chat.Print($"XIV Helper: \"{args.Trim()}\" is not a command here; the overlays are repaired with {Command} {Doctor.RepairWords}.");
-            return;
-        }
+        if (what != HelperCommand.OverlaysFix) return;
 
         var plan = Doctor.Plan(iinact, browsingway);
         chat.Print("XIV Helper: " + string.Join(", ", plan.Select(Doctor.Describe)) + ".");
