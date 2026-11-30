@@ -23,6 +23,7 @@
 		<Compile Include="..\XIVHelper\Field\StanceWatch.cs" Link="StanceWatch.cs" />
 		<Compile Include="..\XIVHelper\Field\StanceMachine.cs" Link="StanceMachine.cs" />
 		<Compile Include="..\XIVHelper\Setup\SetupWatch.cs" Link="SetupWatch.cs" />
+		<Compile Include="..\XIVHelper\Setup\LegRule.cs" Link="LegRule.cs" />
 	</ItemGroup>
 
 	<ItemGroup>

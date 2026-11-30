@@ -1,5 +1,6 @@
 using System.Collections;
 using System.Diagnostics;
+using System.Numerics;
 using System.Reflection;
 using Dalamud.Game.ClientState.Conditions;
 using Dalamud.Game.Gui.Dtr;
@@ -7,6 +8,10 @@ using Dalamud.Game.Text.SeStringHandling;
 using Dalamud.Plugin;
 using Dalamud.Plugin.Ipc;
 using Dalamud.Plugin.Services;
+using FFXIVClientStructs.FFXIV.Client.Game.Object;
+using FFXIVClientStructs.FFXIV.Client.Graphics.Scene;
+// Customize+'s IPCTemplateStatusTuple, as of 2.2.1.3 (IPC 6.2)
+using TemplateRow = (System.Guid Id, string Name, System.Collections.Generic.List<(string Name, System.Numerics.Vector3 Translation, System.Numerics.Vector3 Rotation, System.Numerics.Vector3 Scale, bool PropagateTranslation, bool PropagateRotation, bool PropagateScale, System.Numerics.Vector3 ChildScale, bool ChildScaleIndependent)> Bones, bool On);
 
 namespace XIVHelper.Setup;
 
@@ -25,6 +30,10 @@ internal sealed class SetupWatcher : IDisposable
     public sealed record View(ulong Character, SetupVerdict Verdict, IReadOnlyList<string> Lines, SetupSnapshot? Saved, string? SavedError,
                               string? Template, string? Profile, bool ShowName);
 
+    /// <summary>What the window shows of the leg gear rule. <paramref name="Rows"/> are the templates of the profile in use.</summary>
+    public sealed record LegsView(ulong Character, LegRule? Rule, string? RuleError, int? Legs, string LegsLabel, string? Profile,
+                                  IReadOnlyList<SetupTemplate> Rows, string? TemplateName, string? ListedName, LegState State, string? Unfit, string? Fault, bool Watched);
+
     /// <summary>The state a press on Save would record, read when the question is asked, so that what is confirmed is what is written.</summary>
     public sealed record Pending(ulong Character, DateTime AskedAt, SetupSnapshot? Snapshot, string Head, IReadOnlyList<string> Lines);
 
@@ -33,12 +42,15 @@ internal sealed class SetupWatcher : IDisposable
     private readonly IPlayerState playerState;
     private readonly IObjectTable objects;
     private readonly ICondition condition;
+    private readonly IDataManager data;
     private readonly IChatGui chat;
     private readonly IPluginLog log;
     private readonly Action<string>? diag;
     private readonly string folder;
     private readonly string namePath;
     private readonly IDtrBarEntry entry;
+    private readonly Dictionary<int, string> legLabels = new();
+    private readonly Dictionary<int, DateTime> legLabelRetry = new();
     private readonly CustomizeObjects customize = new();
     // call names and shapes as of Penumbra 1.7.2.1 and Customize+ 2.2.1.3
     private readonly ICallGateSubscriber<int, (bool, bool, (Guid, string))> collectionForObject;
@@ -47,9 +59,34 @@ internal sealed class SetupWatcher : IDisposable
     private readonly ICallGateSubscriber<Dictionary<string, string>> modList;
     private readonly ICallGateSubscriber<ushort, (int, Guid?)> activeProfile;
     private readonly ICallGateSubscriber<Guid, (int, string?)> profileById;
+    private readonly ICallGateSubscriber<Guid, (int, List<TemplateRow>?)> templatesOf;
+    private readonly ICallGateSubscriber<Guid, Guid, int> tickTemplate;
+    private readonly ICallGateSubscriber<Guid, Guid, int> untickTemplate;
 
     private Dictionary<string, string> modNames = new();
     private ulong character;
+    // the leg gear rule of the character logged in, switched on or off
+    private LegRule? rule;
+    private string? ruleError;
+    private Guid ruleProfile;
+    private Guid ruleTemplate;
+    private Guid? ruleListed;
+    // the last look found the rule's profile in use with its templates in it; no row is touched before that is known
+    private bool ruleFits;
+    private string? ruleUnfit;
+    private DateTime ruleFileTime;
+    private DateTime lastRuleCheck = DateTime.MinValue;
+    private int? legsSwitchedFor;
+    private bool? switchedFor;
+    private string? switchError;
+    private string? lastSwitchTrace;
+    private string? ruleFault;
+    private string? ruleTemplateName;
+    private string? ruleListedName;
+    private string? rowsError;
+    private Guid? rowsProfile;
+    private IReadOnlyList<SetupTemplate> rows = Array.Empty<SetupTemplate>();
+    private DateTime rowsReadAt = DateTime.MinValue;
     private SetupSnapshot? saved;
     private string? savedError;
     private DateTime settleFrom = DateTime.MinValue;
@@ -80,8 +117,9 @@ internal sealed class SetupWatcher : IDisposable
     public Action? OpenWindow { get; set; }
 
     public SetupWatcher(IDalamudPluginInterface pluginInterface, IDtrBar dtrBar, IClientState clientState, IPlayerState playerState, IObjectTable objects,
-                        ICondition condition, IChatGui chat, IPluginLog log, Action<string>? diag)
+                        ICondition condition, IDataManager data, IChatGui chat, IPluginLog log, Action<string>? diag)
     {
+        this.data = data;
         this.pluginInterface = pluginInterface;
         this.clientState = clientState;
         this.playerState = playerState;
@@ -99,6 +137,9 @@ internal sealed class SetupWatcher : IDisposable
         modList = pluginInterface.GetIpcSubscriber<Dictionary<string, string>>("Penumbra.GetModList");
         activeProfile = pluginInterface.GetIpcSubscriber<ushort, (int, Guid?)>("CustomizePlus.Profile.GetActiveProfileIdOnCharacter");
         profileById = pluginInterface.GetIpcSubscriber<Guid, (int, string?)>("CustomizePlus.Profile.GetByUniqueId");
+        templatesOf = pluginInterface.GetIpcSubscriber<Guid, (int, List<TemplateRow>?)>("CustomizePlus.Profile.GetTemplates");
+        tickTemplate = pluginInterface.GetIpcSubscriber<Guid, Guid, int>("CustomizePlus.Profile.EnableTemplateByUniqueId");
+        untickTemplate = pluginInterface.GetIpcSubscriber<Guid, Guid, int>("CustomizePlus.Profile.DisableTemplateByUniqueId");
         entry = dtrBar.Get(SetupWatch.BarTitle);
         entry.Shown = false;
         entry.OnClick = _ => Clicked();
@@ -231,6 +272,7 @@ internal sealed class SetupWatcher : IDisposable
 
     public void Tick(DateTime now)
     {
+        FollowLegs();
         if ((now - lastPoll).TotalSeconds < SetupWatch.PollSeconds) return;
         lastPoll = now;
         try
@@ -248,19 +290,22 @@ internal sealed class SetupWatcher : IDisposable
     {
         Follow(now);
         FollowNameSwitch(now);
+        FollowRuleFile(now);
         WriteStats(now);
         var loaded = Loaded();
         var settling = Settling(now, loaded);
         if (character == 0 || saved is null && savedError is null)
         {
             Show(SetupVerdict.Hidden, Array.Empty<string>());
-            // nothing to compare, but the log still gets its one line on what can be read
-            if (character != 0 && !readLogged && !settling) Read(settling, loaded);
+            // nothing to compare, but a rule is kept all the same, and the log gets its one line on what can be read
+            if (character != 0 && (rule is { On: true } || !readLogged && !settling)) Read(settling, loaded);
             return;
         }
         if (savedError is not null)
         {
             Show(SetupVerdict.Unknown, new[] { savedError });
+            // the rule is kept all the same: it does not depend on a saved setup
+            if (rule is { On: true }) Read(settling, loaded);
             return;
         }
         var reading = Read(settling, loaded);
@@ -283,6 +328,9 @@ internal sealed class SetupWatcher : IDisposable
         readLogged = false;
         // the entry on screen belongs to the character before
         Show(SetupVerdict.Hidden, Array.Empty<string>());
+        Keep(null, Array.Empty<SetupTemplate>());
+        rowsReadAt = DateTime.MinValue;
+        LoadRule(id);
         if (id == 0) return;
         var path = SavedPath(id);
         if (!File.Exists(path))
@@ -361,6 +409,12 @@ internal sealed class SetupWatcher : IDisposable
 
     private SetupReading Read(bool settling, HashSet<string> loaded)
     {
+        // until this look is through, nothing is known to fit: a look that ends early must not leave an old yes standing
+        ruleFits = false;
+        ruleUnfit = "the character is not there to look at";
+        ruleFault = null;
+        // with a rule on, only a look keeps the rows the window offers: none are left over from a profile that may be gone
+        if (rule is { On: true }) Keep(null, Array.Empty<SetupTemplate>());
         if (objects.LocalPlayer is null || condition[ConditionFlag.BetweenAreas] || condition[ConditionFlag.BetweenAreas51])
             return SetupReading.NotReady;
         var clock = Stopwatch.StartNew();
@@ -402,10 +456,17 @@ internal sealed class SetupWatcher : IDisposable
         }
 
         var afterPenumbra = clock.Elapsed.TotalMilliseconds;
+        string? fault = null;
+        var fits = false;
+        string? unfit = null;
+        var unfitSaid = false;
+        // a rule that is not running must not pass for one that is
+        if (ruleError is not null) problems.Add(ruleError);
         if (!loaded.Contains(CustomizePlus))
         {
             known |= SetupPart.Customize | SetupPart.Settings;
             customize.Release();
+            unfit = "Customize+ is not loaded";
         }
         else
         {
@@ -435,18 +496,56 @@ internal sealed class SetupWatcher : IDisposable
                 var none = active is null && code is 0 or CustomizeNoProfile;
                 // a player without a profile of its own gets Customize+'s "Default profile", which its call does not report
                 if (none && own is { DefaultProfile: { } fallback }) active = fallback;
+                // the default profile is put on every player without one of their own, however this character came by it
+                var shared = active is { } inUse && own is { DefaultProfile: { } everyones } && everyones == inUse;
+                if (active is null) unfit = "no Customize+ profile is on for this character";
                 if (active is { } profile)
                 {
-                    var (profileCode, json) = profileById.InvokeFunc(profile);
-                    if (profileCode != 0 || json is null) problems.Add($"Customize+ did not hand out the active profile (code {profileCode})");
-                    else
+                    string? label = null;
+                    if (rule is { On: true } live)
                     {
-                        now.Profile = profile.ToString();
-                        now.Bones = SetupWatch.Bones(json);
-                        known |= SetupPart.Customize;
+                        // kept even when it cannot be carried out: a line below says why, and "gone" would be wrong
+                        now.Rule = LegRules.Copy(live);
+                        var (rowsCode, list) = templatesOf.InvokeFunc(profile);
+                        if (rowsCode != 0 || list is null) unfit = $"Customize+ did not list the templates of the active profile (code {rowsCode})";
+                        else
+                        {
+                            var read = Rows(list);
+                            // the default profile's rows are not offered to a rule
+                            if (shared) Keep(null, Array.Empty<SetupTemplate>());
+                            else Keep(profile, read);
+                            if (shared) unfit = LegRules.DefaultProfile;
+                            else if (profile != ruleProfile) unfit = LegRules.OtherProfile;
+                            else if (LegRules.Ticks(live, false).Keys.Any(id => read.All(r => r.Id != id))) unfit = LegRules.TemplateGone;
+                            else
+                            {
+                                fits = true;
+                                (read, fault) = Enforce(read, live, profile);
+                                now.Bones = SetupWatch.Bones(read, LegRules.Ticks(live, false));
+                                now.BonesListed = SetupWatch.Bones(read, LegRules.Ticks(live, true));
+                                now.Profile = profile.ToString();
+                                known |= SetupPart.Customize;
+                                label = SetupWatch.Label(read);
+                            }
+                        }
+                    }
+                    if (now.BonesListed is null)
+                    {
+                        var (profileCode, json) = profileById.InvokeFunc(profile);
+                        if (profileCode != 0 || json is null) problems.Add($"Customize+ did not hand out the active profile (code {profileCode})");
+                        else
+                        {
+                            now.Profile = profile.ToString();
+                            now.Bones = SetupWatch.Bones(json);
+                            known |= SetupPart.Customize;
+                        }
                     }
                     // a profile that is not applied has no template in use: Customize+ off, or its hooks gone
-                    if (own is { On: true, HooksFailed: false }) (profileNow, templateNow) = Names(profile);
+                    if (own is { On: true, HooksFailed: false })
+                    {
+                        (profileNow, templateNow) = Names(profile);
+                        if (label is not null) templateNow = label;
+                    }
                 }
                 // "none" stands only when the default profile could be asked about
                 else if (none && own is not null) known |= SetupPart.Customize;
@@ -457,14 +556,35 @@ internal sealed class SetupWatcher : IDisposable
                 now.CustomizeLoaded = false;
                 now.Profile = null;
                 now.Bones.Clear();
+                now.BonesListed = null;
+                now.Rule = null;
+                fault = null;
+                fits = false;
+                unfit = "Customize+ is still starting";
                 known |= SetupPart.Customize | SetupPart.Settings;
             }
-            catch (Exception ex) { problems.Add($"Customize+ could not be read ({Cause(ex)})"); }
+            catch (Exception ex)
+            {
+                problems.Add($"Customize+ could not be read ({Cause(ex)})");
+                fits = false;
+                unfit = "Customize+ could not be read";
+                unfitSaid = true;
+            }
+        }
+        // a rule that is on and not carried out is said, whatever stopped it. Right after a login Customize+ may still be
+        // putting the profile together: that is waited out, but not passed as fine
+        if (rule is { On: true } && !fits && unfit is not null && !unfitSaid)
+        {
+            if (settling) fault ??= LegRules.NotCarriedOut(unfit);
+            else problems.Add(LegRules.NotCarriedOut(unfit));
         }
 
         template = templateNow;
         profileName = profileNow;
-        var reading = new SetupReading(now, known, problems);
+        ruleFault = fault;
+        ruleFits = fits;
+        ruleUnfit = fits ? null : unfit;
+        var reading = new SetupReading(now, known, problems) { RuleFault = fault };
         var took = clock.Elapsed.TotalMilliseconds;
         // the first look of a session pays for everything it touches being compiled; it is logged apart so the rest can be judged
         if (!looked)
@@ -491,6 +611,295 @@ internal sealed class SetupWatcher : IDisposable
             diag?.Invoke(SetupWatch.ReadTrace(reading, took));
         }
         return reading;
+    }
+
+    /// <summary>The window's view of the leg gear rule; the templates to pick from are read at most once a second.</summary>
+    public LegsView LookLegs()
+    {
+        var now = DateTime.UtcNow;
+        try
+        {
+            Follow(now);
+            if (character == 0) return new LegsView(0, null, null, null, "", null, Array.Empty<SetupTemplate>(), null, null, LegState.NoRule, null, null, false);
+            var legs = DrawnLegs();
+            // with a rule on, the looks keep the rows; without one nothing else reads them
+            if (rule is not { On: true } && (now - rowsReadAt).TotalSeconds >= 1) ReadRows(now);
+            string? Named(string id, string? last) => id.Length == 0 ? null : rows.FirstOrDefault(r => r.Id == id)?.Name ?? last ?? "a template that is not in the profile in use";
+            return new LegsView(character, rule, ruleError, legs, legs is { } model ? LegLabel(model) : "none that can be read", rowsProfile?.ToString(), rows,
+                                rule is null ? null : Named(rule.Template, ruleTemplateName), rule is null ? null : Named(rule.Listed, ruleListedName),
+                                LegRules.State(rule, legs, ruleFits), ruleUnfit, rule is { On: true } ? ruleFault : null, saved is not null || savedError is not null);
+        }
+        catch (Exception ex)
+        {
+            Fail(ex);
+            return new LegsView(character, rule, $"the rule could not be shown ({ex.Message})", null, "none that can be read", null, Array.Empty<SetupTemplate>(), null, null,
+                                LegState.NoRule, null, null, saved is not null || savedError is not null);
+        }
+    }
+
+    /// <summary>Writes this character's rule, or deletes it with null, and carries it out from the next frame on.</summary>
+    public void SetRule(LegRule? next)
+    {
+        try
+        {
+            Follow(DateTime.UtcNow);
+            if (character == 0) return;
+            var path = RulePath(character);
+            if (next is null) File.Delete(path);
+            else
+            {
+                if (LegRules.Fault(next) is { } broken) throw new InvalidOperationException($"the rule cannot be used: {broken}");
+                var draft = path + ".tmp";
+                File.WriteAllText(draft, LegRules.ToJson(next));
+                File.Move(draft, path, overwrite: true);
+            }
+            diag?.Invoke(next is null ? "legs: rule removed in the window" : "legs: rule set in the window; " + LegRules.LoadedTrace(next));
+            LoadRule(character);
+            // looked at again at once, so the bar follows the click
+            lastPoll = DateTime.MinValue;
+        }
+        catch (Exception ex)
+        {
+            Fail(ex);
+            chat.Print($"XIV Helper: the leg gear rule was not changed ({ex.Message}); see the Dalamud log.");
+        }
+    }
+
+    /// <summary>A leg model with the gear that uses it, for the window.</summary>
+    public string LegLabel(int model)
+    {
+        if (legLabels.TryGetValue(model, out var known)) return known;
+        if (legLabelRetry.TryGetValue(model, out var retry) && DateTime.UtcNow < retry) return LegRules.ModelLabel(model);
+        string? first = null;
+        var count = 0;
+        try
+        {
+            foreach (var item in data.GetExcelSheet<Lumina.Excel.Sheets.Item>())
+            {
+                if ((int)(item.ModelMain & 0xFFFF) != model || item.EquipSlotCategory.ValueNullable is not { Legs: > 0 }) continue;
+                var name = item.Name.ExtractText();
+                if (name.Length == 0) continue;
+                first ??= name;
+                count++;
+            }
+        }
+        catch (Exception ex)
+        {
+            // the number alone says which gear is meant; asked again in a minute, not at every frame the window is drawn
+            log.Warning(ex, "legs: the gear of a leg model could not be looked up");
+            legLabelRetry[model] = DateTime.UtcNow.AddMinutes(1);
+            return LegRules.ModelLabel(model);
+        }
+        return legLabels[model] = LegRules.ModelLabel(model, first, Math.Max(0, count - 1));
+    }
+
+    private string RulePath(ulong id) => Path.Combine(folder, LegRules.FileName(id));
+
+    private void LoadRule(ulong id)
+    {
+        rule = null;
+        ruleError = null;
+        ruleFault = null;
+        ruleTemplateName = ruleListedName = null;
+        ruleListed = null;
+        ruleFits = false;
+        ruleFileTime = default;
+        ruleUnfit = null;
+        legsSwitchedFor = null;
+        switchedFor = null;
+        switchError = null;
+        if (id == 0) return;
+        var path = RulePath(id);
+        try
+        {
+            if (!File.Exists(path)) return;
+            ruleFileTime = File.GetLastWriteTimeUtc(path);
+            var (read, error) = LegRules.FromJson(File.ReadAllText(path));
+            if (read is null) ruleError = LegRules.Unreadable(error ?? "no reason given");
+            else
+            {
+                rule = read;
+                ruleProfile = Guid.Parse(read.Profile);
+                ruleTemplate = Guid.Parse(read.Template);
+                ruleListed = read.Listed.Length > 0 ? Guid.Parse(read.Listed) : null;
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            ruleError = LegRules.Unreadable(ex.Message);
+        }
+        diag?.Invoke(rule is not null ? LegRules.LoadedTrace(rule) : $"legs: {ruleError}");
+    }
+
+    // the file can change under a running game: written by hand, or put back from a backup
+    private void FollowRuleFile(DateTime now)
+    {
+        if (character == 0 || (now - lastRuleCheck).TotalSeconds < OptionSeconds) return;
+        lastRuleCheck = now;
+        DateTime onDisk;
+        try
+        {
+            var path = RulePath(character);
+            onDisk = File.Exists(path) ? File.GetLastWriteTimeUtc(path) : default;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return;
+        }
+        if (onDisk == ruleFileTime) return;
+        diag?.Invoke("legs: the rule file changed on disk");
+        LoadRule(character);
+    }
+
+    /// <summary>The model of the leg gear drawn on the player right now, whatever put it there: the item worn, a glamour
+    /// or another plugin. Null while no human body is drawn.</summary>
+    private unsafe int? DrawnLegs()
+    {
+        var player = objects.LocalPlayer;
+        if (player is null) return null;
+        var draw = ((GameObject*)player.Address)->DrawObject;
+        if (draw == null || draw->Object.GetObjectType() != FFXIVClientStructs.FFXIV.Client.Graphics.Scene.ObjectType.CharacterBase) return null;
+        var body = (CharacterBase*)draw;
+        return body->GetModelType() == CharacterBase.ModelType.Human ? ((Human*)body)->Legs.Id : null;
+    }
+
+    // every frame: under new leg gear the wrong body would show for as long as this waited
+    private void FollowLegs()
+    {
+        if (rule is not { On: true } || !ruleFits) return;
+        try
+        {
+            if (!clientState.IsLoggedIn || playerState.ContentId != character) return;
+            if (DrawnLegs() is { } legs && legs != legsSwitchedFor) Switch(legs, "leg gear changed");
+        }
+        catch (Exception ex)
+        {
+            Fail(ex);
+        }
+    }
+
+    /// <summary>Sets the rule's rows for the leg gear drawn. Customize+ does nothing for a row that is that way already.</summary>
+    private void Switch(int legs, string why)
+    {
+        if (rule is not { } live) return;
+        var listed = LegRules.IsListed(live, legs);
+        // noted first: a call that fails is tried again by the next look, not by every frame
+        var again = legs != legsSwitchedFor;
+        legsSwitchedFor = legs;
+        if (again && switchedFor == listed && switchError is null) return;
+        var code = 0;
+        try
+        {
+            // the row to tick comes first, so that between the two calls a body is on, never none
+            var (tick, untick) = listed ? (ruleListed, (Guid?)ruleTemplate) : (ruleTemplate, ruleListed);
+            if (tick is { } on) code = tickTemplate.InvokeFunc(ruleProfile, on);
+            if (code == 0 && untick is { } off) code = untickTemplate.InvokeFunc(ruleProfile, off);
+            switchError = code == 0 ? null : $"Customize+ answered code {code}";
+            switchedFor = code == 0 ? listed : null;
+        }
+        catch (Exception ex)
+        {
+            code = -1;
+            switchError = Cause(ex);
+            switchedFor = null;
+        }
+        var trace = LegRules.SwitchTrace(legs, listed, switchError is null ? why : $"{why}; {switchError}", code);
+        if (trace == lastSwitchTrace) return;
+        lastSwitchTrace = trace;
+        diag?.Invoke(trace);
+    }
+
+    /// <summary>Carries the rule out at a look as well, not only when the leg gear changes: a row ticked by hand, or a
+    /// switch that failed, is put right here. Returns the rows as they are afterwards and what is still wrong.</summary>
+    private (IReadOnlyList<SetupTemplate> Rows, string? Fault) Enforce(IReadOnlyList<SetupTemplate> read, LegRule live, Guid profile)
+    {
+        ruleTemplateName = read.FirstOrDefault(r => r.Id == live.Template)?.Name ?? ruleTemplateName;
+        ruleListedName = live.Listed.Length == 0 ? null : read.FirstOrDefault(r => r.Id == live.Listed)?.Name ?? ruleListedName;
+        static List<(string Name, bool On)> Off(IReadOnlyList<SetupTemplate> seen, Dictionary<string, bool> ticks)
+            => ticks.Select(want => (Row: seen.FirstOrDefault(r => r.Id == want.Key), want.Value)).Where(pair => pair.Row is null || pair.Row.On != pair.Value)
+                .Select(pair => (pair.Row?.Name ?? "a template that is gone", pair.Row?.On ?? false)).ToList();
+        if (DrawnLegs() is not { } model)
+        {
+            // nothing says which body is due, but the rows must still be one of the two
+            if (Off(read, LegRules.Ticks(live, false)).Count == 0 || Off(read, LegRules.Ticks(live, true)).Count == 0) return (read, null);
+            return (read, LegRules.Neither(LegRules.Ticks(live, false).Keys.Select(id => read.First(r => r.Id == id)).Select(r => (r.Name, r.On))));
+        }
+        var listed = LegRules.IsListed(live, model);
+        var wanted = LegRules.Ticks(live, listed);
+        List<(string Name, bool On)> Wrong(IReadOnlyList<SetupTemplate> seen) => Off(seen, wanted);
+        if (Wrong(read).Count == 0)
+        {
+            switchedFor = listed;
+            switchError = null;
+            return (read, null);
+        }
+        switchedFor = null;
+        Switch(model, "a row was not as the rule wants it");
+        var (code, list) = templatesOf.InvokeFunc(profile);
+        if (code == 0 && list is not null)
+        {
+            read = Rows(list);
+            Keep(profile, read);
+        }
+        var wrong = Wrong(read);
+        return (read, wrong.Count == 0 ? null : LegRules.NotApplied(wrong, model, switchError));
+    }
+
+    private void Keep(Guid? profile, IReadOnlyList<SetupTemplate> read)
+    {
+        rowsProfile = profile;
+        rows = read;
+        rowsReadAt = DateTime.UtcNow;
+    }
+
+    // for the window while no rule is on: the templates there are to pick from
+    private void ReadRows(DateTime now)
+    {
+        rowsReadAt = now;
+        try
+        {
+            if (!Loaded().Contains(CustomizePlus) || objects.LocalPlayer is null)
+            {
+                Keep(null, Array.Empty<SetupTemplate>());
+                return;
+            }
+            // no rule is carried out on the default profile, so its rows are not offered; it is told apart when Customize+'s inside can be read
+            var (code, id) = activeProfile.InvokeFunc(0);
+            Guid? everyones = null;
+            try
+            {
+                if (PluginControl.Instance(pluginInterface, CustomizePlus) is { } plugin) everyones = customize.Read(plugin).DefaultProfile;
+            }
+            catch (Exception)
+            {
+                everyones = null;
+            }
+            if (code != 0 || id is not { } profile || profile == Guid.Empty || profile == everyones)
+            {
+                Keep(null, Array.Empty<SetupTemplate>());
+                return;
+            }
+            var (rowsCode, list) = templatesOf.InvokeFunc(profile);
+            if (rowsCode == 0 && list is not null) Keep(profile, Rows(list));
+            else Keep(null, Array.Empty<SetupTemplate>());
+            rowsError = null;
+        }
+        // nothing to pick from is all this costs
+        catch (Exception ex)
+        {
+            Keep(null, Array.Empty<SetupTemplate>());
+            var why = Cause(ex);
+            if (rowsError != why) diag?.Invoke($"legs: templates unreadable: {why}");
+            rowsError = why;
+        }
+    }
+
+    private static IReadOnlyList<SetupTemplate> Rows(List<TemplateRow> list)
+    {
+        static double[] Triple(Vector3 v) => new double[] { v.X, v.Y, v.Z };
+        return list.Select(t => new SetupTemplate(t.Id.ToString(), t.Name ?? "", t.On,
+            (t.Bones ?? new()).Select(b => new SetupBone(b.Name, Triple(b.Translation), Triple(b.Rotation), Triple(b.Scale), Triple(b.ChildScale),
+                b.PropagateTranslation, b.PropagateRotation, b.PropagateScale, b.ChildScaleIndependent)).ToList())).ToList();
     }
 
     // shown only, never compared: a name that cannot be read costs the name, not the verdict

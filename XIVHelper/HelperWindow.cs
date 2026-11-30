@@ -101,6 +101,91 @@ internal sealed class HelperWindow
             ImGui.TextDisabled("Setup");
             if (setup is null) Wrapped("The setup watch could not be set up in this session; see the Dalamud log.");
             else DrawSetup(setup);
+            if (setup is null) return;
+            ImGui.Spacing();
+            ImGui.Separator();
+            ImGui.Spacing();
+            ImGui.TextDisabled("Body by leg gear");
+            DrawLegs(setup);
+        }
+
+        private static void Coloured(Vector4 colour, string text)
+        {
+            ImGui.PushStyleColor(ImGuiCol.Text, colour);
+            Wrapped(text);
+            ImGui.PopStyleColor();
+        }
+
+        private static void DrawLegs(SetupWatcher watch)
+        {
+            var view = watch.LookLegs();
+            if (view.Character == 0)
+            {
+                Wrapped("Log in on a character to see its rule.");
+                return;
+            }
+            Wrapped($"Leg gear drawn now: {view.LegsLabel}.");
+            if (view.RuleError is { } broken) Coloured(Amber, broken);
+            if (view.Rule is { } rule)
+            {
+                var on = rule.On;
+                if (ImGui.Checkbox("Switch templates by leg gear", ref on)) watch.SetRule(rule with { On = on });
+                var template = view.TemplateName ?? "";
+                Wrapped(LegRules.RuleLine(template, view.ListedName));
+                if (rule.Models.Count == 0) Wrapped("- none yet");
+                foreach (var model in rule.Models) Wrapped("- " + watch.LegLabel(model));
+                var state = LegRules.StateLine(view.State, template, view.ListedName, view.Unfit);
+                if (view.State == LegState.Unfit) Coloured(Amber, state);
+                else Wrapped(state);
+                if (view.Fault is { } fault) Coloured(Orange, fault);
+            }
+            else if (view.RuleError is null) Wrapped(LegRules.StateLine(LegState.NoRule, "", null));
+
+            // a header and radio buttons, not combos: a combo's list is an ImGui pop-up
+            if (!ImGui.CollapsingHeader("Change the rule")) return;
+            if (view.Rows.Count == 0 || view.Profile is not { } profile)
+                Wrapped("Customize+ lists no templates of a profile of this character's own, so there is none to pick.");
+            else
+            {
+                var fits = view.Rule is { } current && current.Profile == profile ? current : null;
+                Wrapped("Ticked under other leg gear:");
+                foreach (var row in view.Rows)
+                {
+                    var picked = fits?.Template == row.Id;
+                    if (!ImGui.RadioButton($"{row.Name}##legsTemplate{row.Id}", picked) || picked) continue;
+                    // a rule made or moved here starts switched off: one click must not change how the character looks
+                    watch.SetRule(new LegRule
+                    {
+                        On = fits?.On ?? false,
+                        Profile = profile,
+                        Template = row.Id,
+                        Listed = fits is null ? "" : fits.Listed == row.Id ? fits.Template : fits.Listed,
+                        Models = view.Rule?.Models.ToList() ?? new List<int>(),
+                    });
+                }
+                if (fits is not null)
+                {
+                    Wrapped("Ticked in its place while listed leg gear is drawn:");
+                    if (ImGui.RadioButton("nothing##legsListedNone", fits.Listed.Length == 0) && fits.Listed.Length > 0) watch.SetRule(fits with { Listed = "" });
+                    foreach (var row in view.Rows)
+                    {
+                        if (row.Id == fits.Template) continue;
+                        var picked = fits.Listed == row.Id;
+                        if (ImGui.RadioButton($"{row.Name}##legsListed{row.Id}", picked) && !picked) watch.SetRule(fits with { Listed = row.Id });
+                    }
+                }
+            }
+            if (view.Rule is { } listed)
+            {
+                var addable = view.Legs is { } drawn && !listed.Models.Contains(drawn);
+                ImGui.BeginDisabled(!addable);
+                if (ImGui.Button("Add the leg gear drawn now") && view.Legs is { } add) watch.SetRule(LegRules.With(listed, add));
+                ImGui.EndDisabled();
+                foreach (var model in listed.Models)
+                    if (ImGui.Button($"Take out {watch.LegLabel(model)}##legsOut{model}")) watch.SetRule(LegRules.Without(listed, model));
+                if (ImGui.Button("Remove the rule")) watch.SetRule(null);
+            }
+            Wrapped(LegRules.Hint(view.Watched));
         }
 
         private void DrawSetup(SetupWatcher watch)

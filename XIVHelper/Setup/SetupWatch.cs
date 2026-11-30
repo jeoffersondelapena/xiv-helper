@@ -55,6 +55,9 @@ public sealed class SetupSnapshot
     public bool RootEditing { get; set; }
     public string? Profile { get; set; }
     public Dictionary<string, string> Bones { get; set; } = new();
+    // with a leg gear rule: Bones is the body under other leg gear, BonesListed the one under the rule's leg gear
+    public LegRule? Rule { get; set; }
+    public Dictionary<string, string>? BonesListed { get; set; }
 }
 
 /// <summary>One look at the live state. Parts missing from <paramref name="Known"/> could not be read and are not compared.
@@ -62,12 +65,17 @@ public sealed class SetupSnapshot
 public sealed record SetupReading(SetupSnapshot Snapshot, SetupPart Known, IReadOnlyList<string> Problems, bool Transient = false)
 {
     public static readonly SetupReading NotReady = new(new SetupSnapshot(), SetupPart.None, Array.Empty<string>(), true);
+
+    /// <summary>Set when a row of the leg gear rule is not ticked the way the leg gear drawn calls for.</summary>
+    public string? RuleFault { get; init; }
 }
 
 /// <summary>Tells whether a character's mods and Customize+ edits still are what was saved for it, and says what differs.</summary>
 public static class SetupWatch
 {
-    public const int FormatVersion = 1;
+    // 2 added the leg gear rule; a file of format 1 is one without a rule
+    public const int FormatVersion = 2;
+    public const int OldestVersion = 1;
     public const double PollSeconds = 2;
     // plugins load one after another at login, each with its own data still to read; nothing is called a change before this has passed
     public const double SettleSeconds = 20;
@@ -125,11 +133,20 @@ public static class SetupWatch
             return (null, ex.Message);
         }
         if (snapshot is null) return (null, "the file is empty");
-        if (snapshot.Version != FormatVersion) return (null, $"it is format {snapshot.Version}, this build reads {FormatVersion}");
+        if (snapshot.Version is < OldestVersion or > FormatVersion) return (null, $"it is format {snapshot.Version}, this build reads {FormatVersion}");
         var whole = snapshot.Mods is not null && snapshot.Bones is not null && snapshot.Collection is not null && snapshot.CollectionId is not null
                     && snapshot.Mods.Values.All(m => m is { Name: not null, Options: not null } && m.Options.Values.All(o => o is not null))
                     && snapshot.Bones.Values.All(b => b is not null);
-        return whole ? (snapshot, null) : (null, "a part of it is missing");
+        if (!whole) return (null, "a part of it is missing");
+        if (snapshot.Rule is null)
+        {
+            snapshot.BonesListed = null;
+            return (snapshot, null);
+        }
+        if (LegRules.Fault(snapshot.Rule) is { } fault) return (null, $"its leg gear rule cannot be used: {fault}");
+        if (snapshot.BonesListed is null || snapshot.BonesListed.Values.Any(b => b is null)) return (null, "a part of it is missing");
+        snapshot.Rule = LegRules.Copy(snapshot.Rule);
+        return (snapshot, null);
     }
 
     public static SetupMod Mod(string name, int priority, IReadOnlyDictionary<string, List<string>>? options)
@@ -193,6 +210,40 @@ public static class SetupWatch
     }
 
     private static bool Off(double[] vector, double neutral, double margin) => vector.Any(v => Math.Abs(v - neutral) > margin);
+
+    /// <summary>The bone edits a profile applies with its templates as they are ticked, or with the rows named in
+    /// <paramref name="ticks"/> taken as ticked or unticked. Customize+ gives a bone to the last ticked template that holds it.</summary>
+    public static Dictionary<string, string> Bones(IReadOnlyList<SetupTemplate> templates, IReadOnlyDictionary<string, bool>? ticks = null)
+    {
+        var applied = new Dictionary<string, SetupBone>();
+        foreach (var one in templates)
+        {
+            if (!(ticks is not null && ticks.TryGetValue(one.Id, out var taken) ? taken : one.On)) continue;
+            foreach (var bone in one.Bones) applied[bone.Name] = bone;
+        }
+        // through the text Customize+ would hand out for them, so both ways of reading count an edit alike
+        return Bones(ProfileJson(applied.Values));
+    }
+
+    private static string ProfileJson(IEnumerable<SetupBone> bones)
+    {
+        static Dictionary<string, double> Vector(double[] v) => new() { ["X"] = v[0], ["Y"] = v[1], ["Z"] = v[2] };
+        var list = bones.ToDictionary(b => b.Name, b => new Dictionary<string, object>
+        {
+            ["Translation"] = Vector(b.Translation),
+            ["Rotation"] = Vector(b.Rotation),
+            ["Scaling"] = Vector(b.Scaling),
+            ["ChildScaling"] = Vector(b.ChildScaling),
+            ["PropagateTranslation"] = b.PropagateTranslation,
+            ["PropagateRotation"] = b.PropagateRotation,
+            ["PropagateScale"] = b.PropagateScale,
+            [ChildOwn] = b.ChildScaleIndependent,
+        });
+        return JsonSerializer.Serialize(new Dictionary<string, object> { ["Bones"] = list });
+    }
+
+    /// <summary>The ticked rows of a profile as one name for the bar.</summary>
+    public static string? Label(IReadOnlyList<SetupTemplate> templates) => TemplateName(templates.Where(t => t.On).Select(t => t.Name));
 
     // four decimals: Customize+ shows three, and a float's own noise sits far below
     private static string Number(double value)
@@ -274,14 +325,43 @@ public static class SetupWatch
             lines.Add("a Customize+ profile is on for this character, none was");
         else if (saved.Profile != now.Profile)
             lines.Add("a different Customize+ profile is on");
-        foreach (var key in saved.Bones.Keys.Union(now.Bones.Keys).OrderBy(k => k, StringComparer.Ordinal))
+        lines.AddRange(LegRules.Changes(saved.Rule, now.Rule));
+        if (saved is { Rule: not null, BonesListed: not null } && now is { Rule: not null, BonesListed: not null })
         {
-            var had = saved.Bones.TryGetValue(key, out var before);
-            var has = now.Bones.TryGetValue(key, out var after);
+            var other = BoneLines(saved.Bones, now.Bones);
+            var listed = BoneLines(saved.BonesListed, now.BonesListed);
+            // an edit of a bone both bodies share is said once
+            lines.AddRange(other.Select(line => listed.Contains(line) ? line : $"{line} (under other leg gear)"));
+            lines.AddRange(listed.Where(line => !other.Contains(line)).Select(line => $"{line} (under listed leg gear)"));
+            return;
+        }
+        // a rule on one side only: that side has two bodies, and the nearer one is the one to hold against the other side
+        lines.AddRange(Bodies(saved).SelectMany(before => Bodies(now).Select(after => BoneLines(before, after))).OrderBy(found => found.Count).First());
+        // a new rule brings a second body nothing above speaks of; its size shows a rule set on the wrong rows
+        if (saved.Rule is null && now is { Rule: not null, BonesListed: { } second })
+            lines.Add($"the rule's two bodies: {Edited(now.Bones)} bone(s) edited under other leg gear, {Edited(second)} under listed leg gear");
+    }
+
+    private static int Edited(Dictionary<string, string> bones) => bones.Keys.Select(k => k.Split(' ')[0]).Distinct().Count();
+
+    private static IEnumerable<Dictionary<string, string>> Bodies(SetupSnapshot snapshot)
+    {
+        yield return snapshot.Bones;
+        if (snapshot is { Rule: not null, BonesListed: { } other }) yield return other;
+    }
+
+    private static List<string> BoneLines(Dictionary<string, string> saved, Dictionary<string, string> now)
+    {
+        var lines = new List<string>();
+        foreach (var key in saved.Keys.Union(now.Keys).OrderBy(k => k, StringComparer.Ordinal))
+        {
+            var had = saved.TryGetValue(key, out var before);
+            var has = now.TryGetValue(key, out var after);
             if (had && !has) lines.Add($"Customize+ no longer sets {key} (was {before})");
             else if (!had && has) lines.Add($"Customize+ now sets {key} to {after}");
             else if (before != after) lines.Add($"Customize+ {key} is {after}, was {before}");
         }
+        return lines;
     }
 
     private static string Chosen(Dictionary<string, List<string>> options, string group)
@@ -295,6 +375,7 @@ public static class SetupWatch
     {
         if (saved is null) return (SetupVerdict.Hidden, Array.Empty<string>());
         var lines = Differences(saved, reading.Snapshot, reading.Known);
+        if (reading.RuleFault is { } fault) lines.Add(fault);
         if (lines.Count > 0)
         {
             // the lines go to the log either way, so a difference that came and went at a login can be traced
@@ -402,10 +483,11 @@ public static class SetupWatch
         if (!snapshot.CustomizeLoaded) parts.Add("Customize+ not loaded");
         else
         {
-            var bones = snapshot.Bones.Keys.Select(k => k.Split(' ')[0]).Distinct().Count();
-            parts.Add((snapshot.Profile is null ? "no Customize+ profile on" : $"Customize+ profile on with {bones} bone(s) edited")
+            var bones = $"{Edited(snapshot.Bones)} bone(s) edited" + (snapshot is { Rule: not null, BonesListed: { } listed } ? $", {Edited(listed)} under listed leg gear" : "");
+            parts.Add((snapshot.Profile is null ? "no Customize+ profile on" : $"Customize+ profile on with {bones}")
                       + (snapshot.CustomizeOn ? "" : ", \"Enable Customize+\" off") + (snapshot.CustomizeHooksFailed ? ", its game hooks failed" : ""));
             parts.Add($"\"Root editing\" {OnOff(snapshot.RootEditing)}");
+            if (snapshot.Rule is { } rule) parts.Add($"leg gear rule on (leg models: {LegRules.Models(rule)})");
         }
         return string.Join("; ", parts);
     }

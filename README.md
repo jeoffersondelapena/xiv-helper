@@ -6,7 +6,7 @@ Renamed from Overlay Doctor on 2026-09-29: it now fronts the overlays, the Mac-s
 One in-game command that brings the ACT overlay stack back and relays the Mac's notes: `/helper`.
 
 ```
-/helper                the plugin's window: the RSR hotbar button to drag out, and the character's setup with Save and Forget
+/helper                the plugin's window: the RSR hotbar button to drag out, the character's setup with Save and Forget, and its leg gear rule
 /helper overlays       how the IINACT parser and the Browsingway renderer are right now
 /helper overlays fix   restart whichever of the two is unwell, or load one that is missing (was /helper fix, then /helper overlays, until 2026-11-18)
 /helper horn           re-entry into South or North Horn after its timer: off, on, now [north] (go in from Phantom Village at once), or the state
@@ -275,6 +275,9 @@ What is compared, every two seconds:
   a linked bone can carry a stale one in memory that is gone after a restart. Its "Default profile", which a player
   without a profile of its own gets and which `GetActiveProfileIdOnCharacter` does not report, is taken from its
   profile manager. Edits in its template editor count once they are saved there.
+- **The leg gear rule** (next section), when the character has one switched on: the rule itself, and the profile's bone
+  edits both under other leg gear and under the listed leg gear, so the verdict does not turn on which leg gear
+  happens to be drawn.
 - **Customize+'s switches**: "Enable Customize+" and "Root editing" (Settings tab; the second under "Advanced"), and
   whether it has disabled itself after a failed game hook (it then applies nothing while both switches look as
   before). "Root editing" changes nothing about the look, it only shows the Root rows in the editor; it is watched
@@ -306,4 +309,54 @@ decisions and the wording are in `SetupWatch.cs` and tested. The reading in `Set
 2026-12-01: a save, then every mod and profile switched off and on again was reported within one look and matched
 Customize+'s own log; the window's Save question (asked and declined) and the template name ran too. The windows as
 Dalamud's own kind, and with them the Escape key, had not run yet when this was written.
+(2026-12-01)
+
+## Body by leg gear
+
+Some leg gear is modelled with a shape of its own, and a Customize+ template that gives every other leg gear that same
+shape then adds to it: under such gear the body comes out twice as changed, and a coat worn over it lets it show
+through. So a character can have one rule: **a template of its Customize+ profile is ticked, except while one of the
+listed leg models is drawn; then a second template is ticked in its place, or none.**
+
+| Part | How |
+|---|---|
+| What is drawn | The model number of the leg gear on the player's body in the scene (`Human.Legs`), read every frame. It is what the game draws, so the item worn, a glamour and a change made by another plugin all count. |
+| The switch | `Profile.EnableTemplateByUniqueId` and `Profile.DisableTemplateByUniqueId` (Customize+ IPC 6.2), which tick and untick one row of a profile; the row to tick goes first, so between the two calls a body is on and never none. Customize+ saves the profile, rebuilds the body and tells the plugins that sync it, as for a tick in its own window. |
+| When | In the frame the leg model changes, and at every look of the setup watch (two seconds apart), which also puts back a row ticked by hand and retries a switch that failed. |
+| Where | Only once a look has found the rule's profile in use with its templates in it, and never in Customize+'s default profile, which is put on every player without one of their own. |
+
+The rule is in the window (`/helper`), under "Body by leg gear": the leg gear drawn now with the item that uses its
+model, the rule in words, and what it does right now. "Change the rule" holds the rest: the template for other leg
+gear and the one for the listed leg gear (rows of the profile in use, or "nothing"), "Add the leg gear drawn now", a
+button to take a model out again, and "Remove the rule". A rule made there starts switched off, so that one click
+cannot change how the character looks; the checkbox switches it on, and off again without losing it (the rows then
+stay as they are ticked). The other buttons act at once and ask nothing: a change shows in the info bar when a setup is
+saved, and nowhere when none is. The rule is a file per character in the config folder (`legs-<content id>.json`:
+`On`, `Profile`, `Template`, `Listed`, `Models`), read again when it changes on disk.
+
+With a rule on, the setup indicator checks that the rule works, not that one template is in use:
+
+- the saved setup holds the rule and both bodies (the bone edits under other leg gear and under the listed leg gear),
+  and each look compares both, whichever is in use;
+- a rule that changed, was switched off or was removed reads as `Setup changed`, like any other difference, until the
+  setup is saved again; so does a setup saved before the rule existed, with a line that gives the size of both bodies;
+- a row that is not as the rule wants it after the switch was asked for is said with the leg model and Customize+'s
+  answer (`the leg gear rule did not take ...`); while no leg gear can be read, the rows must still be ticked as for
+  one of the two bodies;
+- a rule that cannot be carried out (another profile in use, a template no longer in it, the default profile, no
+  profile on, Customize+ not loaded) is said so: in the window ("Not carried out right now: ..."), and in the info bar as `Setup
+  changed` when something else differs as well and as `Setup ?` when nothing does;
+- the info bar names the ticked rows, as without a rule.
+
+Limits: one rule per character. A rule moved to other templates leaves the former ones as they were last ticked. A
+profile that several of one's own characters use (assigned to each, or Customize+'s profile for "any character you are
+logged in with") is switched all the same, and the others then wear the body the last leg gear left. A switch reaches
+other players a moment after the gear does, since the two travel apart. Two game windows that have the
+same profile loaded each write its file from their own copy, so the ticks on disk are those of the last writer; the
+next look after a start puts them right. The saved setup is format 2 since the rule; a file of format 1 is read as one
+without a rule. The decisions and the wording are in `LegRule.cs` and `SetupWatch.cs` and tested; the reading and the
+switch in `SetupWatcher.cs` had not run in the game when this was written, and neither had what the game holds as the
+leg model for an empty slot (taken to be 0) or under a body piece that takes the leg slot. Every switch asked for goes
+to the diagnostic log with Customize+'s answer (`legs: model N drawn (listed), rows set for it (leg gear changed; code
+0)`), as do the rule as loaded and every change made in the window.
 (2026-12-01)

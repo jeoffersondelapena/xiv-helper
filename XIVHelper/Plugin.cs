@@ -108,7 +108,7 @@ public sealed class Plugin : IDalamudPlugin
         }
         try
         {
-            setup = new SetupWatcher(pluginInterface, dtrBar, clientState, playerState, objects, condition, chat, log, diag is null ? null : diag.Write);
+            setup = new SetupWatcher(pluginInterface, dtrBar, clientState, playerState, objects, condition, data, chat, log, diag is null ? null : diag.Write);
             AttentionFile.Set(AttentionPath, "Setup", null);
         }
         catch (Exception ex)

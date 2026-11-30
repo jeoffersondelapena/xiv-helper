@@ -54,7 +54,7 @@ public class SetupWatchTests
         Assert.Null(SetupWatch.FromJson("{ not json").Snapshot);
         Assert.Equal("the file is empty", SetupWatch.FromJson("null").Error);
         var later = SetupWatch.ToJson(Saved()).Replace($"\"Version\": {SetupWatch.FormatVersion}", "\"Version\": 99");
-        Assert.Equal("it is format 99, this build reads 1", SetupWatch.FromJson(later).Error);
+        Assert.Equal("it is format 99, this build reads 2", SetupWatch.FromJson(later).Error);
     }
 
     [Fact]
