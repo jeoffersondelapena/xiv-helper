@@ -497,10 +497,11 @@ public class SetupWatchTests
     }
 
     [Fact]
-    public void The_five_minute_log_line_gives_the_mean_and_the_longest_look()
+    public void The_five_minute_log_line_gives_the_mean_its_two_parts_and_the_longest_look_with_its_time()
     {
-        Assert.Equal("setup: 150 look(s), mean 0.5 ms, longest 2.25 ms", SetupWatch.StatsTrace(150, 75, 2.25));
-        Assert.Equal("setup: 0 look(s), mean 0 ms, longest 0 ms", SetupWatch.StatsTrace(0, 0, 0));
+        Assert.Equal("setup: 150 look(s), mean 0.5 ms (Penumbra 0.3, Customize+ 0.2), longest 2.25 ms at 03:33:05",
+            SetupWatch.StatsTrace(150, 75, 45, 30, 2.25, new DateTime(2026, 12, 1, 3, 33, 5)));
+        Assert.Equal("setup: 0 look(s)", SetupWatch.StatsTrace(0, 0, 0, 0, 0, default));
         Assert.Equal("setup: first look took 130.6 ms", SetupWatch.FirstLookTrace(130.6));
     }
 }

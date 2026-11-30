@@ -71,7 +71,10 @@ internal sealed class SetupWatcher : IDisposable
     private bool looked;
     private int looks;
     private double lookMs;
+    private double penumbraMs;
+    private double customizeMs;
     private double longestMs;
+    private DateTime longestAt;
 
     /// <summary>Opens the plugin's window; a click on the entry goes there.</summary>
     public Action? OpenWindow { get; set; }
@@ -332,10 +335,10 @@ internal sealed class SetupWatcher : IDisposable
     {
         if (statsFrom == DateTime.MinValue) statsFrom = now;
         if ((now - statsFrom).TotalSeconds < SetupWatch.StatsSeconds) return;
-        if (looks > 0) diag?.Invoke(SetupWatch.StatsTrace(looks, lookMs, longestMs));
+        if (looks > 0) diag?.Invoke(SetupWatch.StatsTrace(looks, lookMs, penumbraMs, customizeMs, longestMs, longestAt));
         statsFrom = now;
         looks = 0;
-        lookMs = longestMs = 0;
+        lookMs = penumbraMs = customizeMs = longestMs = 0;
     }
 
     // a reload of either plugin starts the wait again: unloaded, loaded and its own data read are seconds apart
@@ -398,6 +401,7 @@ internal sealed class SetupWatcher : IDisposable
             catch (Exception ex) { problems.Add($"Penumbra could not be read ({ex.Message})"); }
         }
 
+        var afterPenumbra = clock.Elapsed.TotalMilliseconds;
         if (!loaded.Contains(CustomizePlus))
         {
             known |= SetupPart.Customize | SetupPart.Settings;
@@ -472,7 +476,13 @@ internal sealed class SetupWatcher : IDisposable
         {
             looks++;
             lookMs += took;
-            longestMs = Math.Max(longestMs, took);
+            penumbraMs += afterPenumbra;
+            customizeMs += took - afterPenumbra;
+            if (took > longestMs)
+            {
+                longestMs = took;
+                longestAt = DateTime.Now;
+            }
         }
         // once per character: what this build can see, for whoever reads the log after a plugin update
         if (!readLogged && !settling)

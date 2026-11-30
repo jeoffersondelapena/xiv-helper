@@ -451,9 +451,13 @@ public static class SetupWatch
         => (reading.Problems.Count == 0 && reading.Known == SetupPart.All ? $"setup: reads: {Summary(reading.Snapshot)}" : $"setup: reads only {reading.Known}: {string.Join(" | ", reading.Problems)}")
            + $" ({Ms(milliseconds)} ms)";
 
-    /// <summary>What the looks of the last stretch cost; the first look of a session is the dear one and is logged on its own.</summary>
-    public static string StatsTrace(int looks, double totalMs, double longestMs)
-        => $"setup: {looks} look(s), mean {Ms(looks == 0 ? 0 : totalMs / looks)} ms, longest {Ms(longestMs)} ms";
+    /// <summary>The cost of the last stretch's looks; the time of the longest is there to hold against that minute's frames.</summary>
+    public static string StatsTrace(int looks, double totalMs, double penumbraMs, double customizeMs, double longestMs, DateTime longestAt)
+    {
+        if (looks == 0) return "setup: 0 look(s)";
+        return $"setup: {looks} look(s), mean {Ms(totalMs / looks)} ms (Penumbra {Ms(penumbraMs / looks)}, Customize+ {Ms(customizeMs / looks)}), "
+               + $"longest {Ms(longestMs)} ms at {longestAt.ToString("HH:mm:ss", CultureInfo.InvariantCulture)}";
+    }
 
     public static string FirstLookTrace(double milliseconds) => $"setup: first look took {Ms(milliseconds)} ms";
 

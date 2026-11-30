@@ -254,7 +254,10 @@ had gone wrong, unasked. `/helper setup save` and `forget` answer with where to 
 state, with every difference. A question is a small window of its own that opens beside the mouse, not under it, and
 an answer counts only for the character it was asked about and for two minutes; after that, and when the main window
 closes, the question is dropped. (It is not an ImGui pop-up: one of those left open while nothing draws it, as after a
-logout, keeps the mouse from the game.) The setup is a file per character in the config
+logout, keeps the mouse from the game.) Both windows are Dalamud's own kind (`WindowSystem`), so Escape closes the one
+in focus when Dalamud's "Use Escape to close Dalamud windows" is on; on the question that is a "no". They leave out
+the menu Dalamud adds to its windows (pin, click through, opacity): it is a pop-up of that same kind, and a pinned
+window does not close on Escape. The setup is a file per character in the config
 folder (`setup-<content id>.json`), and every window reads its own Penumbra and Customize+, so each window watches its
 own character.
 
@@ -295,9 +298,12 @@ Customize+'s inside out of reach the mods are still compared, and so is the prof
 with its reasons (`setup: Changed: ...`), a difference waited out after a login included (`setup: Checking: ...`); once
 per login a line says what the build can read (`setup: reads: ...`). What a look costs is logged too, since each one
 asks Penumbra for the settings of every installed mod: the first look of a session on its own (`setup: first look took
-N ms`; it pays for everything it touches being compiled, 131 ms on its first run), and every five minutes the count,
-mean and longest of the rest (`setup: 150 look(s), mean ..., longest ...`). The decisions and the wording are in
-`SetupWatch.cs` and tested. The reading in `SetupWatcher.cs` ran in the game on 2026-12-01: a save, then every mod and
-profile switched off and on again was reported within one look and matched Customize+'s own log; the window and the
-template name had not run yet when this was written.
+N ms`; it pays for everything it touches being compiled, 131 and 60 ms on its first two runs), and every five minutes
+the count, the mean with Penumbra's and Customize+'s share, and the longest with its time, to hold against that
+minute's frame times (`setup: 150 look(s), mean ... (Penumbra ..., Customize+ ...), longest ... at 03:33:05`). Measured
+on 2026-12-01 over 450 looks, on a Mac running two game windows: mean 1.8 to 3.0 ms, longest 15 to 50 ms. The
+decisions and the wording are in `SetupWatch.cs` and tested. The reading in `SetupWatcher.cs` ran in the game on
+2026-12-01: a save, then every mod and profile switched off and on again was reported within one look and matched
+Customize+'s own log; the window's Save question (asked and declined) and the template name ran too. The windows as
+Dalamud's own kind, and with them the Escape key, had not run yet when this was written.
 (2026-12-01)
