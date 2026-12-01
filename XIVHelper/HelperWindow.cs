@@ -44,8 +44,8 @@ internal sealed class HelperWindow : IDisposable
             asking = new Asking(setup, log, diag);
             main = new Main(rsrButton, setup, asking);
             asking.Answered = main.Say;
-            // a folded window hides the card the question belongs to
-            asking.MainOpen = () => main.IsOpen && !main.IsMinimized;
+            // folded or on another page, the card the question belongs to is out of sight
+            asking.MainOpen = () => main.IsOpen && !main.IsMinimized && main.OnSetup;
             windows.AddWindow(main);
             windows.AddWindow(asking);
         }
@@ -63,6 +63,13 @@ internal sealed class HelperWindow : IDisposable
     }
 
     public void Open() => main.OpenAndRestore();
+
+    /// <summary>Opens the window on the setup's page, for a click on the info bar entry.</summary>
+    public void OpenSetup()
+    {
+        main.ShowSetup();
+        main.OpenAndRestore();
+    }
 
     public void Toggle()
     {
@@ -128,12 +135,13 @@ internal sealed class HelperWindow : IDisposable
         return picked;
     }
 
-    private sealed class Main : M3PanelWindow
+    private sealed class Main : M3ShellWindow
     {
-        private static readonly Vector2 FirstSize = new(540, 680);
+        private const string SetupPage = "setup";
+        private static readonly Vector2 FirstSize = new(820, 600);
         private static readonly WindowSizeConstraints Limits = new()
         {
-            MinimumSize = new Vector2(380, 280),
+            MinimumSize = new Vector2(420, 300),
             MaximumSize = new Vector2(float.MaxValue, float.MaxValue),
         };
 
@@ -147,14 +155,24 @@ internal sealed class HelperWindow : IDisposable
 
         // a new id: the window that sized itself left a size behind under the old one
         public Main(RsrButton? rsrButton, SetupWatcher? setup, Asking asking)
-            : base($"{Product}###XIVHelperWindow", Product, FirstSize, Limits)
+            : base($"{Product}###XIVHelperWindow", "xivhelper", Product, Product, FirstSize, Limits)
         {
             this.rsrButton = rsrButton;
             this.setup = setup;
             this.asking = asking;
             BlocksGameInput = false;
             Plain(this);
+            AddPage(new M3Page("button", "Rotation button", FontAwesomeIcon.Crosshairs, "Combat",
+                "A hotbar button that shows whether Rotation Solver Reborn runs, and switches it.", DrawButton));
+            AddPage(new M3Page(SetupPage, "Setup", FontAwesomeIcon.UserCheck, "Look",
+                "Whether this character's mods and Customize+ edits are still as saved.", DrawSetup, badge: Badge));
+            AddPage(new M3Page("legs", "Body by leg gear", FontAwesomeIcon.Socks, "Look",
+                "Ticks one Customize+ template or another by the leg gear that is drawn.", DrawLegs));
         }
+
+        public void ShowSetup() => ShowPage(SetupPage);
+
+        public bool OnSetup => CurrentPageId == SetupPage;
 
         public void Say(SetupWatcher.Outcome outcome)
         {
@@ -169,39 +187,48 @@ internal sealed class HelperWindow : IDisposable
             base.OnClose();
         }
 
-        // the info bar's own word, under the title
-        protected override (string Text, Vector4? Color) Status
+        // the info bar's own word, for the foot of the sidebar
+        private (string Text, Vector4 Colour, FontAwesomeIcon Icon)? Word()
         {
-            get
+            if (setup?.Look() is not { Character: not 0 } view) return null;
+            var scheme = M3.Scheme;
+            var text = SetupWatch.Bar(view.Verdict).Text;
+            return view.Verdict switch
             {
-                if (setup?.Look() is not { Character: not 0 } view) return (string.Empty, null);
-                var scheme = M3.Scheme;
-                var text = SetupWatch.Bar(view.Verdict).Text;
-                return view.Verdict switch
-                {
-                    SetupVerdict.Ok => (text, scheme.Success),
-                    SetupVerdict.Changed => (text, scheme.Error),
-                    SetupVerdict.Unknown => (text, scheme.Warning),
-                    SetupVerdict.Checking => (text, null),
-                    _ => ("No setup saved", null),
-                };
-            }
+                SetupVerdict.Ok => (text, scheme.Success, FontAwesomeIcon.CheckCircle),
+                SetupVerdict.Changed => (text, scheme.Error, FontAwesomeIcon.ExclamationTriangle),
+                SetupVerdict.Unknown => (text, scheme.Warning, FontAwesomeIcon.QuestionCircle),
+                SetupVerdict.Checking => (text, scheme.OnSurfaceVariant, FontAwesomeIcon.HourglassHalf),
+                _ => ("No setup saved", scheme.OnSurfaceVariant, FontAwesomeIcon.InfoCircle),
+            };
         }
 
-        protected override void DrawContents()
+        private string? Badge() => setup?.Look() is { Character: not 0 } view
+            ? view.Verdict switch { SetupVerdict.Changed => "!", SetupVerdict.Unknown => "?", _ => null }
+            : null;
+
+        protected override float NavigationFooterHeight(bool expanded)
+            => Word() is null ? 0f : (expanded ? M3Widgets.PillSize(string.Empty).Y : M3Widgets.IconButtonSize) + 2f * M3.Scale;
+
+        protected override void DrawNavigationFooter(float width, bool expanded)
         {
-            DrawButton();
-            DrawSetup();
-            if (setup is not null) DrawLegs(setup);
+            if (Word() is not { } word) return;
+            bool pressed;
+            if (expanded) pressed = M3Widgets.Pill("##setupWord", word.Text, word.Colour, word.Icon, "What the info bar says of this character's setup.", interactive: true);
+            else
+            {
+                ImGui.SetCursorPosX(ImGui.GetCursorPosX() + MathF.Max(0f, (width - M3Widgets.IconButtonSize) * 0.5f));
+                pressed = M3Widgets.IconButton("##setupWordIcon", word.Icon, word.Text, M3ButtonStyle.Text, word.Colour);
+            }
+            if (pressed) ShowPage(SetupPage);
         }
 
         private void DrawButton()
         {
-            using var card = M3Card.Begin("##button", "Rotation button", FontAwesomeIcon.Crosshairs,
-                subtitle: "A hotbar button that shows whether Rotation Solver Reborn runs, and switches it.");
+            using var card = M3Card.Begin("##rsr", "Rotation Solver Reborn", FontAwesomeIcon.Crosshairs);
             if (rsrButton is null)
             {
-                Note("##buttonMissing", "It could not be set up in this session; see the Dalamud log.", M3Severity.Error, FontAwesomeIcon.ExclamationTriangle);
+                Note("##buttonMissing", "The button could not be set up in this session; see the Dalamud log.", M3Severity.Error, FontAwesomeIcon.ExclamationTriangle);
                 return;
             }
             var scheme = M3.Scheme;
@@ -211,7 +238,7 @@ internal sealed class HelperWindow : IDisposable
                 false => ("Off", scheme.OnSurfaceVariant),
                 null => ("Not loaded", scheme.Warning),
             };
-            M3Widgets.RowValue("Rotation Solver Reborn", state, color: colour);
+            M3Widgets.RowValue("State", state, color: colour);
             var icon = new Vector2(48f * ImGuiHelpers.GlobalScale);
             var row = M3SettingRow.Begin("Hotbar icon", "Drag it onto a hotbar slot. The slot then shows the state, and a press flips it.",
                 icon + ImGui.GetStyle().FramePadding * 2f);
@@ -222,8 +249,6 @@ internal sealed class HelperWindow : IDisposable
 
         private void DrawSetup()
         {
-            using var card = M3Card.Begin("##setup", "Setup", FontAwesomeIcon.UserCheck,
-                subtitle: "Whether this character's mods and Customize+ edits are still as saved.");
             if (setup is null)
             {
                 Note("##setupMissing", "The setup watch could not be set up in this session; see the Dalamud log.", M3Severity.Error, FontAwesomeIcon.ExclamationTriangle);
@@ -237,19 +262,31 @@ internal sealed class HelperWindow : IDisposable
             }
             if (view.Character == 0)
             {
-                Muted("Log in on a character to see its setup.");
+                M3Widgets.EmptyState("##setupNobody", "Not logged in", "Log in on a character to see its setup.", FontAwesomeIcon.UserSlash);
                 return;
             }
-            DrawVerdict(view);
-            if (view.Saved is { } saved) DrawSaved(saved);
+            using (M3Card.Begin("##setupNow", "Now", FontAwesomeIcon.Eye))
+            {
+                DrawVerdict(view);
+                // read only while a setup is watched, so only then is it current
+                if (view.Template is not null && view.Verdict != SetupVerdict.Hidden && view.SavedError is null)
+                    M3Widgets.RowValue("Customize+ template in use", view.Template, view.Profile is null ? null : $"In the profile \"{view.Profile}\".");
+            }
+            using (M3Card.Begin("##setupSaved", "Saved setup", FontAwesomeIcon.Save))
+            {
+                if (view.Saved is { } saved) DrawSaved(saved);
+                else Muted(view.SavedError is null ? "None yet. Saving records the state as it is now." : "It could not be read. Saving replaces it, forgetting removes it.");
+                DrawSave(setup, view);
+            }
+            using (M3Card.Begin("##setupBar", "Info bar", FontAwesomeIcon.InfoCircle))
+            {
+                var showName = view.ShowName;
+                if (M3Widgets.RowSwitch("Name the template in the info bar", ref showName, "Adds the Customize+ template in use to the setup entry.")) setup.SetShowName(showName);
+            }
+        }
 
-            M3Widgets.SectionLabel("Info bar");
-            // read only while a setup is watched, so only then is it current
-            if (view.Template is not null && view.Verdict != SetupVerdict.Hidden && view.SavedError is null)
-                M3Widgets.RowValue("Customize+ template in use", view.Template, view.Profile is null ? null : $"In the profile \"{view.Profile}\".");
-            var showName = view.ShowName;
-            if (M3Widgets.RowSwitch("Name the template in the info bar", ref showName, "Adds the Customize+ template in use to the setup entry.")) setup.SetShowName(showName);
-
+        private void DrawSave(SetupWatcher watch, SetupWatcher.View view)
+        {
             var save = view.Saved is null ? "Save this as the setup..." : "Save the current state...";
             var forgettable = view.Saved is not null || view.SavedError is not null;
             var gap = M3.Space2;
@@ -268,7 +305,7 @@ internal sealed class HelperWindow : IDisposable
             if (M3Widgets.Button("##setupSave", save, M3ButtonStyle.Filled, FontAwesomeIcon.Save))
             {
                 said = null;
-                asking.Ask(Question.Save, view.Character, setup.Prepare());
+                asking.Ask(Question.Save, view.Character, watch.Prepare());
             }
             if (said is not { } outcome) return;
             ImGui.Dummy(new Vector2(0f, M3.Space1));
@@ -311,7 +348,6 @@ internal sealed class HelperWindow : IDisposable
                 factsOf = saved;
                 facts = SetupWatch.Facts(saved);
             }
-            M3Widgets.SectionLabel("Saved setup");
             foreach (var fact in facts)
             {
                 M3Widgets.RowValue(fact.Label, fact.Value);
@@ -322,16 +358,28 @@ internal sealed class HelperWindow : IDisposable
             }
         }
 
-        private static void DrawLegs(SetupWatcher watch)
+        private void DrawLegs()
         {
-            using var card = M3Card.Begin("##legs", "Body by leg gear", FontAwesomeIcon.Socks,
-                subtitle: "Ticks one Customize+ template or another by the leg gear that is drawn.");
-            var view = watch.LookLegs();
-            if (view.Character == 0)
+            if (setup is null)
             {
-                Muted("Log in on a character to see its rule.");
+                Note("##legsMissing", "The setup watch could not be set up in this session; see the Dalamud log.", M3Severity.Error, FontAwesomeIcon.ExclamationTriangle);
                 return;
             }
+            var view = setup.LookLegs();
+            if (view.Character == 0)
+            {
+                M3Widgets.EmptyState("##legsNobody", "Not logged in", "Log in on a character to see its rule.", FontAwesomeIcon.UserSlash);
+                return;
+            }
+            using (M3Card.Begin("##legsRule", "Rule", FontAwesomeIcon.ExchangeAlt))
+                DrawRule(setup, view);
+            if (view.Rule is not { } listed) return;
+            using (M3Card.Begin("##legsListed", "Listed leg gear", FontAwesomeIcon.ListUl))
+                DrawListed(setup, view, listed);
+        }
+
+        private static void DrawRule(SetupWatcher watch, SetupWatcher.LegsView view)
+        {
             if (view.RuleError is { } broken) Note("##legsBroken", broken, M3Severity.Warning, FontAwesomeIcon.ExclamationTriangle);
             if (view.Rule is { } rule)
             {
@@ -351,7 +399,12 @@ internal sealed class HelperWindow : IDisposable
             if (view.Rows.Count == 0 || view.Profile is not { } profile)
                 Muted("Customize+ lists no templates of a profile of this character's own, so there is none to pick.");
             else DrawTemplates(watch, view, profile);
-            if (view.Rule is { } listed) DrawListed(watch, view, listed);
+            if (view.Rule is not null)
+            {
+                M3Widgets.Divider();
+                if (M3Widgets.RowHoldButton("Remove the rule", "Hold to remove", "The templates then stay as they are ticked in Customize+.", icon: FontAwesomeIcon.TrashAlt))
+                    watch.SetRule(null);
+            }
             ImGui.Dummy(new Vector2(0f, M3.Space1));
             M3Text.Draw(LegRules.Hint(view.Watched), M3TextStyle.Faint, wrap: true);
         }
@@ -376,7 +429,6 @@ internal sealed class HelperWindow : IDisposable
 
         private static void DrawListed(SetupWatcher watch, SetupWatcher.LegsView view, LegRule rule)
         {
-            M3Widgets.SectionLabel("Listed leg gear");
             if (rule.Models.Count == 0) Muted("None yet.");
             foreach (var model in rule.Models)
                 if (M3Widgets.RowIconButton($"{watch.LegLabel(model)}##legsOut{model}", FontAwesomeIcon.Times, tooltip: "Take it out of the list"))
@@ -385,9 +437,6 @@ internal sealed class HelperWindow : IDisposable
             var why = view.Legs is null ? null : addable ? null : "It is in the list already.";
             if (M3Widgets.RowButton("Drawn now: " + view.LegsLabel, "Add", why, M3ButtonStyle.Tonal, FontAwesomeIcon.Plus, addable) && view.Legs is { } add)
                 watch.SetRule(LegRules.With(rule, add));
-            M3Widgets.Divider();
-            if (M3Widgets.RowHoldButton("Remove the rule", "Hold to remove", "The templates then stay as they are ticked in Customize+.", icon: FontAwesomeIcon.TrashAlt))
-                watch.SetRule(null);
         }
     }
 
@@ -453,7 +502,7 @@ internal sealed class HelperWindow : IDisposable
         {
             if (!IsOpen) return;
             if (setup is null || question == Question.None) Drop("nothing to ask");
-            else if (MainOpen?.Invoke() == false) Drop("the window was closed or folded");
+            else if (MainOpen?.Invoke() == false) Drop("the setup's page went out of sight");
             else if (SetupWatch.Refusal(askedFor, setup.Look().Character, askedAt, DateTime.UtcNow) is { } stale) Drop(stale);
         }
 

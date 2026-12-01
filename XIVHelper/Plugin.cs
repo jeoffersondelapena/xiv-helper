@@ -139,7 +139,7 @@ public sealed class Plugin : IDalamudPlugin
         try
         {
             window = MakeWindow();
-            if (setup is not null) setup.OpenWindow = window.Open;
+            if (setup is not null) setup.OpenWindow = window.OpenSetup;
             pluginInterface.UiBuilder.Draw += window.Draw;
             pluginInterface.UiBuilder.OpenMainUi += window.Open;
             AttentionFile.Set(AttentionPath, "Window", null);

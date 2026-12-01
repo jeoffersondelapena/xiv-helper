@@ -21,14 +21,19 @@ Until 2026-12-01 `/helper` alone printed the overlays' state and the window, the
 
 ## The window
 
-`/helper` opens one resizable window with a card for each part: the rotation button, the setup, and the body by leg
-gear. Its header repeats the info bar's word for the setup, or says "No setup saved" where the bar has no entry. It
-is drawn with
-[Reborn Material](https://github.com/LTS-FFXIV/RebornMaterial), the component library the Reborn plugins share
-(`RebornMaterial.dll` beside the plugin, LGPL-3.0-or-later, see `THIRD-PARTY-NOTICES.md`), at the size GatherBuddy
-Reborn draws it. Until 2026-12-01 it was a plain window that sized itself, with radio buttons and loose paragraphs. If
-the library cannot be loaded, the rest of the plugin is meant to run without the window, with `/helper` and an
-attention note saying so (not tried). The window on this library had not run in the game when this was written.
+`/helper` opens one resizable window with a sidebar on the left and a page for each part: "Rotation button" under
+"Combat", "Setup" and "Body by leg gear" under "Look". The foot of the sidebar repeats the info bar's word for the
+setup ("No setup saved" where the bar has no entry) and opens the Setup page; that page's entry carries a "!" while
+the setup has changed and a "?" while a part could not be read. A click on the info bar entry opens the window on the
+Setup page. In a narrow window the sidebar shrinks to its icons.
+
+It is drawn with [Reborn Material](https://github.com/LTS-FFXIV/RebornMaterial), the component library the Reborn
+plugins share (`RebornMaterial.dll` beside the plugin, LGPL-3.0-or-later, see `THIRD-PARTY-NOTICES.md`), at the size
+GatherBuddy Reborn draws it. The sidebar is the library's shell (`M3ShellWindow`, as in GatherBuddy Reborn), which
+draws it with the same navigation component (`M3Navigation`) as Rotation Solver Reborn's own sidebar. Until 2026-12-01 it was a plain window that sized itself, with radio buttons and loose
+paragraphs. If the library cannot be loaded, the rest of the plugin is meant to run without the window, with `/helper`
+and an attention note saying so (not tried). The first build on the library, one scrolling column of cards, ran in the
+game on 2026-12-01 and drew as meant; the sidebar had not run when this was written.
 
 ## The RSR hotbar button
 
@@ -73,7 +78,7 @@ plugins) and reaches for Dalamud's plugin manager only to load a plugin that is 
 | `XIVHelper/Field/StanceWatcher.cs` | the half-second look at the zone's other tanks; reading RSR's action switches; the game, RSR and file side of the port |
 | `XIVHelper/Setup/SetupWatch.cs` | what a character's setup is, how two of them differ, the words for the info bar and the chat (pure, tested) |
 | `XIVHelper/Setup/SetupWatcher.cs` | reading Penumbra and Customize+, the saved setup per character, the server info bar entry |
-| `XIVHelper/HelperWindow.cs` | the window, drawn with Reborn Material: a card each for the RSR button, the setup (Save and Forget with their questions) and the leg gear rule |
+| `XIVHelper/HelperWindow.cs` | the window, drawn with Reborn Material: a sidebar with a page each for the RSR button, the setup (Save and Forget with their questions) and the leg gear rule |
 | `XIVHelper/HelperCommands.cs` | what the words after `/helper` ask for (pure, tested) |
 | `XIVHelper/DiagLog.cs` | the per-window diagnostic log and its once-a-minute heartbeat |
 | `XIVHelper.Tests/` | xunit; runs before every commit once the hook is enabled |
@@ -264,7 +269,7 @@ is back on the chat line with one key and Enter, and a save repeated that way wo
 had gone wrong, unasked. `/helper setup save` and `forget` answer with where to do it. `/helper setup` prints the
 state, with every difference. A question is a small window of its own, shaped like the library's dialog, that opens
 beside the mouse, not under it, and an answer counts only for the character it was asked about and for two minutes;
-after that, and when the main window closes or is folded, the question is dropped. Both windows are Dalamud's own
+after that, and when the main window closes, is folded or shows another page, the question is dropped. Both windows are Dalamud's own
 kind (`WindowSystem`), so Escape closes the one in focus when Dalamud's "Use Escape to close Dalamud windows" is on;
 on the question that is a "no". Neither can be pinned, since a pinned window does not close on Escape.
 
@@ -343,7 +348,7 @@ listed leg models is drawn; then a second template is ticked in its place, or no
 | When | In the frame the leg model changes, and at every look of the setup watch (two seconds apart), which also puts back a row ticked by hand and retries a switch that failed. |
 | Where | Only once a look has found the rule's profile in use with its templates in it, and never in Customize+'s default profile, which is put on every player without one of their own. |
 
-The rule is in the window (`/helper`), in the "Body by leg gear" card: a switch with what the rule does right now
+The rule is in the window (`/helper`), on the "Body by leg gear" page: a switch with what the rule does right now
 under it, a dropdown for the template under other leg gear and one for the template under listed leg gear (the
 templates of the profile in use, or "Nothing"), the listed leg gear as rows that name the item using each model, with
 a cross to take one out, the leg gear drawn now with "Add", and "Remove the rule", which has to be held for a second.
