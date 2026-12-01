@@ -19,6 +19,17 @@ Until 2026-12-01 `/helper` alone printed the overlays' state and the window, the
 `/helper` opens it, or closes it when it is open, and `/helper button` still only opens it. The words are parsed in
 `HelperCommands.cs` (tested).
 
+## The window
+
+`/helper` opens one resizable window with a card for each part: the rotation button, the setup, and the body by leg
+gear. Its header repeats the info bar's word for the setup, or says "No setup saved" where the bar has no entry. It
+is drawn with
+[Reborn Material](https://github.com/LTS-FFXIV/RebornMaterial), the component library the Reborn plugins share
+(`RebornMaterial.dll` beside the plugin, LGPL-3.0-or-later, see `THIRD-PARTY-NOTICES.md`), at the size GatherBuddy
+Reborn draws it. Until 2026-12-01 it was a plain window that sized itself, with radio buttons and loose paragraphs. If
+the library cannot be loaded, the rest of the plugin is meant to run without the window, with `/helper` and an
+attention note saying so (not tried). The window on this library had not run in the game when this was written.
+
 ## The RSR hotbar button
 
 Rotation Solver Reborn runs in Manual mode here and is started and stopped by hand, so the plugin adds one
@@ -62,7 +73,7 @@ plugins) and reaches for Dalamud's plugin manager only to load a plugin that is 
 | `XIVHelper/Field/StanceWatcher.cs` | the half-second look at the zone's other tanks; reading RSR's action switches; the game, RSR and file side of the port |
 | `XIVHelper/Setup/SetupWatch.cs` | what a character's setup is, how two of them differ, the words for the info bar and the chat (pure, tested) |
 | `XIVHelper/Setup/SetupWatcher.cs` | reading Penumbra and Customize+, the saved setup per character, the server info bar entry |
-| `XIVHelper/HelperWindow.cs` | the window: the RSR button's part, the setup's state, Save and Forget with their questions |
+| `XIVHelper/HelperWindow.cs` | the window, drawn with Reborn Material: a card each for the RSR button, the setup (Save and Forget with their questions) and the leg gear rule |
 | `XIVHelper/HelperCommands.cs` | what the words after `/helper` ask for (pure, tested) |
 | `XIVHelper/DiagLog.cs` | the per-window diagnostic log and its once-a-minute heartbeat |
 | `XIVHelper.Tests/` | xunit; runs before every commit once the hook is enabled |
@@ -251,13 +262,20 @@ current state..." reads the state, asks first with the exact changes the save wo
 "Forget..." asks too and deletes the saved setup and with it the entry. Neither has a command, on purpose: a command
 is back on the chat line with one key and Enter, and a save repeated that way would overwrite the setup with whatever
 had gone wrong, unasked. `/helper setup save` and `forget` answer with where to do it. `/helper setup` prints the
-state, with every difference. A question is a small window of its own that opens beside the mouse, not under it, and
-an answer counts only for the character it was asked about and for two minutes; after that, and when the main window
-closes, the question is dropped. (It is not an ImGui pop-up: one of those left open while nothing draws it, as after a
-logout, keeps the mouse from the game.) Both windows are Dalamud's own kind (`WindowSystem`), so Escape closes the one
-in focus when Dalamud's "Use Escape to close Dalamud windows" is on; on the question that is a "no". They leave out
-the menu Dalamud adds to its windows (pin, click through, opacity): it is a pop-up of that same kind, and a pinned
-window does not close on Escape. The setup is a file per character in the config
+state, with every difference. A question is a small window of its own, shaped like the library's dialog, that opens
+beside the mouse, not under it, and an answer counts only for the character it was asked about and for two minutes;
+after that, and when the main window closes or is folded, the question is dropped. Both windows are Dalamud's own
+kind (`WindowSystem`), so Escape closes the one in focus when Dalamud's "Use Escape to close Dalamud windows" is on;
+on the question that is a "no". Neither can be pinned, since a pinned window does not close on Escape.
+
+The question is not the library's dialog, which is an ImGui modal, and the reason is in how ImGui keeps pop-ups (read
+in Dalamud's ImGui, 1.88 with docking, `imgui.cpp` of goatcorp/gc-imgui `1.88-enhanced-abifix`; none of it seen in the
+game). While any pop-up is in ImGui's stack, ImGui claims the mouse. A pop-up that has a window and is no longer drawn
+loses the focus two frames later, and the hand-over of the focus closes it (`NewFrame`, `FocusWindow`,
+`ClosePopupsOverWindow`); the mouse is free a frame after that. A pop-up that was opened and never drawn has no window
+and is skipped by that close: it stays, at least for as long as no ImGui window has the focus, so a window that
+closes between the open and the first draw would keep the mouse from the game. The library's dropdowns are
+pop-ups too, but each is opened and drawn in the same call, so it always has a window. The setup is a file per character in the config
 folder (`setup-<content id>.json`), and every window reads its own Penumbra and Customize+, so each window watches its
 own character.
 
@@ -325,13 +343,13 @@ listed leg models is drawn; then a second template is ticked in its place, or no
 | When | In the frame the leg model changes, and at every look of the setup watch (two seconds apart), which also puts back a row ticked by hand and retries a switch that failed. |
 | Where | Only once a look has found the rule's profile in use with its templates in it, and never in Customize+'s default profile, which is put on every player without one of their own. |
 
-The rule is in the window (`/helper`), under "Body by leg gear": the leg gear drawn now with the item that uses its
-model, the rule in words, and what it does right now. "Change the rule" holds the rest: the template for other leg
-gear and the one for the listed leg gear (rows of the profile in use, or "nothing"), "Add the leg gear drawn now", a
-button to take a model out again, and "Remove the rule". A rule made there starts switched off, so that one click
-cannot change how the character looks; the checkbox switches it on, and off again without losing it (the rows then
-stay as they are ticked). The other buttons act at once and ask nothing: a change shows in the info bar when a setup is
-saved, and nowhere when none is. The rule is a file per character in the config folder (`legs-<content id>.json`:
+The rule is in the window (`/helper`), in the "Body by leg gear" card: a switch with what the rule does right now
+under it, a dropdown for the template under other leg gear and one for the template under listed leg gear (the
+templates of the profile in use, or "Nothing"), the listed leg gear as rows that name the item using each model, with
+a cross to take one out, the leg gear drawn now with "Add", and "Remove the rule", which has to be held for a second.
+A rule made there starts switched off, so that one click cannot change how the character looks; the switch turns it
+on, and off again without losing it (the rows then stay as they are ticked). Apart from the removal, a change acts at
+once and asks nothing: it shows in the info bar when a setup is saved, and nowhere when none is. The rule is a file per character in the config folder (`legs-<content id>.json`:
 `On`, `Profile`, `Template`, `Listed`, `Models`), read again when it changes on disk.
 
 With a rule on, the setup indicator checks that the rule works, not that one template is in use:

@@ -37,6 +37,16 @@ internal sealed class SetupWatcher : IDisposable
     /// <summary>The state a press on Save would record, read when the question is asked, so that what is confirmed is what is written.</summary>
     public sealed record Pending(ulong Character, DateTime AskedAt, SetupSnapshot? Snapshot, string Head, IReadOnlyList<string> Lines);
 
+    public enum Ending
+    {
+        Done,
+        NothingToDo,
+        Failed,
+    }
+
+    /// <summary>What a save or a forget came to, for the window, and what else there is to say.</summary>
+    public sealed record Outcome(Ending Ending, string Head, IReadOnlyList<string> Lines);
+
     private readonly IDalamudPluginInterface pluginInterface;
     private readonly IClientState clientState;
     private readonly IPlayerState playerState;
@@ -199,17 +209,17 @@ internal sealed class SetupWatcher : IDisposable
     }
 
     /// <summary>Writes the state the question showed as this character's setup.</summary>
-    public IReadOnlyList<string> Confirm(Pending pending)
+    public Outcome Confirm(Pending pending)
     {
         try
         {
             var now = DateTime.UtcNow;
             Follow(now);
-            if (pending.Snapshot is not { } snapshot) return new[] { "setup not saved: there was nothing to save." };
+            if (pending.Snapshot is not { } snapshot) return new Outcome(Ending.NothingToDo, "setup not saved: there was nothing to save.", Array.Empty<string>());
             if (SetupWatch.Refusal(pending.Character, character, pending.AskedAt, now) is { } refusal)
             {
                 diag?.Invoke("setup: not saved: " + refusal);
-                return new[] { $"setup not saved: {refusal}." };
+                return Undone($"setup not saved: {refusal}.");
             }
             snapshot.SavedAt = DateTime.Now;
             var path = SavedPath(character);
@@ -221,19 +231,19 @@ internal sealed class SetupWatcher : IDisposable
             savedError = null;
             diag?.Invoke("setup: saved: " + SetupWatch.Summary(snapshot));
             Show(SetupVerdict.Ok, Array.Empty<string>());
-            var said = new List<string> { SetupWatch.SavedLine(snapshot) };
-            if (SetupWatch.SavedWithout(snapshot) is { } caution) said.Add(caution);
-            return Said(said);
+            var cautions = SetupWatch.SavedWithout(snapshot) is { } caution ? new[] { caution } : Array.Empty<string>();
+            Said(cautions.Prepend(SetupWatch.SavedLine(snapshot)));
+            return new Outcome(Ending.Done, SetupWatch.SavedHead, cautions);
         }
         catch (Exception ex)
         {
             Fail(ex);
-            return Said(new[] { $"setup not saved ({ex.Message}); see the Dalamud log." });
+            return Undone(Said($"setup not saved ({ex.Message}); see the Dalamud log."));
         }
     }
 
     /// <summary>Deletes the saved setup of the character the question was asked about, while that one is still logged in.</summary>
-    public IReadOnlyList<string> Forget(ulong askedFor, DateTime askedAt)
+    public Outcome Forget(ulong askedFor, DateTime askedAt)
     {
         try
         {
@@ -242,21 +252,21 @@ internal sealed class SetupWatcher : IDisposable
             if (SetupWatch.Refusal(askedFor, character, askedAt, now) is { } refusal)
             {
                 diag?.Invoke("setup: not forgotten: " + refusal);
-                return new[] { $"setup not forgotten: {refusal}." };
+                return Undone($"setup not forgotten: {refusal}.");
             }
             var path = SavedPath(character);
-            if (!File.Exists(path) && saved is null && savedError is null) return new[] { SetupWatch.NothingToForgetLine };
+            if (!File.Exists(path) && saved is null && savedError is null) return new Outcome(Ending.NothingToDo, SetupWatch.NothingToForgetLine, Array.Empty<string>());
             File.Delete(path);
             saved = null;
             savedError = null;
             diag?.Invoke("setup: forgotten for this character");
             Show(SetupVerdict.Hidden, Array.Empty<string>());
-            return Said(new[] { SetupWatch.ForgottenLine });
+            return new Outcome(Ending.Done, Said(SetupWatch.ForgottenLine), Array.Empty<string>());
         }
         catch (Exception ex)
         {
             Fail(ex);
-            return Said(new[] { $"setup not forgotten ({ex.Message}); see the Dalamud log." });
+            return Undone(Said($"setup not forgotten ({ex.Message}); see the Dalamud log."));
         }
     }
 
@@ -988,11 +998,18 @@ internal sealed class SetupWatcher : IDisposable
     }
 
     // what the window did is said in chat too: the window may be closed before it is read
-    private IReadOnlyList<string> Said(IReadOnlyList<string> said)
+    private static Outcome Undone(string why) => new(Ending.Failed, why, Array.Empty<string>());
+
+    private void Said(IEnumerable<string> said)
     {
         foreach (var line in said)
             chat.Print("XIV Helper: " + line);
-        return said;
+    }
+
+    private string Said(string line)
+    {
+        chat.Print("XIV Helper: " + line);
+        return line;
     }
 
     // a watch that broke must not read as "nothing changed"

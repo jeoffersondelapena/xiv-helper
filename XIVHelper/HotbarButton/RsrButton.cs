@@ -129,21 +129,23 @@ public sealed unsafe class RsrButton : IDisposable
         receiveEventHook.Original(self, eventType, eventParam, atkEvent, atkEventData);
     }
 
-    /// <summary>The button's part of the plugin's window: the state and the icon to drag onto a hotbar.</summary>
-    public void DrawSection()
+    /// <summary>Whether Rotation Solver Reborn runs; null while it is not loaded.</summary>
+    public bool? Running => running;
+
+    /// <summary>The icon to drag onto a hotbar, drawn at the cursor of the plugin's window.</summary>
+    public void DrawDragSource(Vector2 size)
     {
-        var state = running switch { true => "Running", false => "Off", null => "RSR not loaded" };
-        ImGui.TextUnformatted($"Rotation Solver Reborn: {state}");
-        ImGui.TextUnformatted("Drag this icon onto a hotbar slot. The slot then shows the state and a press flips it.");
-        if (manager.IconTextures.TryGetValue(ToggleIcon, out var tex) && tex.TryGetWrap(out var wrap, out _))
+        if (!manager.IconTextures.TryGetValue(ToggleIcon, out var tex) || !tex.TryGetWrap(out var wrap, out _))
         {
-            // a button, not a plain image: only an interactive item takes the mouse press, a plain one lets it move the window
-            ImGui.PushID("rsrDrag");
-            ImGui.ImageButton(wrap.Handle, new Vector2(64, 64));
-            ImGui.PopID();
-            if (ImGui.IsItemActive() && ImGui.IsMouseDragging(ImGuiMouseButton.Left, 2f))
-                dragging = true;
+            ImGui.Dummy(size);
+            return;
         }
+        // a button, not a plain image: only an interactive item takes the mouse press, a plain one lets it move the window
+        ImGui.PushID("rsrDrag");
+        ImGui.ImageButton(wrap.Handle, size);
+        ImGui.PopID();
+        if (ImGui.IsItemActive() && ImGui.IsMouseDragging(ImGuiMouseButton.Left, 2f))
+            dragging = true;
     }
 
     /// <summary>The icon under the mouse while it is dragged, and the drop; every frame, outside the window.</summary>

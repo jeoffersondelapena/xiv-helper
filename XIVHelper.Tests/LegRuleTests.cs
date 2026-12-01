@@ -155,8 +155,6 @@ public class LegRuleTests
         Assert.Equal(LegState.Unread, LegRules.State(Rule(700), null));
         Assert.Equal(LegState.ListedGear, LegRules.State(Rule(700), 700));
         Assert.Equal(LegState.OtherGear, LegRules.State(Rule(700), 0));
-        Assert.Equal("\"Tall with hips\" is ticked in the Customize+ profile, except while this leg gear is drawn:", LegRules.RuleLine("Tall with hips", null));
-        Assert.Equal("\"Tall with hips\" is ticked in the Customize+ profile; while this leg gear is drawn, \"Tall\" is ticked in its place:", LegRules.RuleLine("Tall with hips", "Tall"));
         Assert.Equal("Now: \"Tall with hips\" is unticked, since listed leg gear is drawn.", LegRules.StateLine(LegState.ListedGear, "Tall with hips", null));
         Assert.Equal("Now: \"Tall\" is ticked in place of \"Tall with hips\", since listed leg gear is drawn.", LegRules.StateLine(LegState.ListedGear, "Tall with hips", "Tall"));
         Assert.Equal("Now: \"Tall with hips\" is ticked, since the leg gear drawn is not in the list.", LegRules.StateLine(LegState.OtherGear, "Tall with hips", "Tall"));
@@ -380,5 +378,74 @@ public class LegRuleTests
         Assert.Equal($"legs: rule on: in profile {Profile} template {Hips} is ticked, and template {Base} while leg model 12, 700 is drawn", LegRules.LoadedTrace(Pair(700, 12)));
         Assert.Equal($"legs: rule off: in profile {Profile} template {Hips} is ticked, and none while leg model 700 is drawn", LegRules.LoadedTrace(Rule(700) with { On = false }));
         Assert.Equal("legs: model 700 drawn (listed), rows set for it (leg gear changed; code 0)", LegRules.SwitchTrace(700, true, "leg gear changed", 0));
+    }
+
+    [Fact]
+    public void A_template_picked_with_no_rule_makes_one_that_is_switched_off()
+    {
+        var made = LegRules.Picked(null, Profile, Hips);
+        Assert.False(made.On);
+        Assert.Equal((Profile, Hips, ""), (made.Profile, made.Template, made.Listed));
+        Assert.Empty(made.Models);
+        Assert.Null(LegRules.Fault(made));
+    }
+
+    [Fact]
+    public void A_template_picked_on_a_live_rule_keeps_it_on_with_its_leg_gear()
+    {
+        var third = "44444444-4444-4444-4444-444444444444";
+        var picked = LegRules.Picked(Pair(700), Profile, third);
+        Assert.True(picked.On);
+        Assert.Equal((third, Base), (picked.Template, picked.Listed));
+        Assert.Equal(new[] { 700 }, picked.Models);
+    }
+
+    [Fact]
+    public void Picking_the_template_for_listed_gear_trades_the_two()
+    {
+        var traded = LegRules.Picked(Pair(700), Profile, Base);
+        Assert.Equal((Base, Hips), (traded.Template, traded.Listed));
+        Assert.Null(LegRules.Fault(traded));
+        // ids are told apart by value, not by spelling
+        var upper = LegRules.Picked(Pair(700), Profile.ToUpperInvariant(), Base.ToUpperInvariant());
+        Assert.Equal((Base, Hips), (upper.Template, upper.Listed));
+    }
+
+    [Fact]
+    public void A_rule_moved_to_another_profile_starts_switched_off_and_keeps_its_leg_gear()
+    {
+        var other = "55555555-5555-5555-5555-555555555555";
+        Assert.Null(LegRules.Fitting(Pair(700), other));
+        Assert.NotNull(LegRules.Fitting(Pair(700), Profile.ToUpperInvariant()));
+        Assert.Null(LegRules.Fitting(null, Profile));
+        Assert.Null(LegRules.Fitting(Pair(700), null));
+        var moved = LegRules.Picked(Pair(700), other, Hips);
+        Assert.False(moved.On);
+        Assert.Equal((other, Hips, ""), (moved.Profile, moved.Template, moved.Listed));
+        Assert.Equal(new[] { 700 }, moved.Models);
+    }
+
+    [Fact]
+    public void The_dropdowns_offer_the_profiles_templates_in_order()
+    {
+        var (ids, chosen) = LegRules.Choices(Rows(), Pair(700), listed: false);
+        Assert.Equal(new[] { Base, Hips }, ids);
+        Assert.Equal(1, chosen);
+        Assert.Equal(-1, LegRules.Choices(Rows(), null, listed: false).Chosen);
+
+        // for listed leg gear: nothing first, and never the rule's own template
+        var (others, other) = LegRules.Choices(Rows(), Pair(700), listed: true);
+        Assert.Equal(new[] { "", Base }, others);
+        Assert.Equal(1, other);
+        Assert.Equal(0, LegRules.Choices(Rows(), Rule(700), listed: true).Chosen);
+        Assert.Empty(LegRules.Choices(Rows(), null, listed: true).Ids);
+    }
+
+    [Fact]
+    public void A_template_that_left_the_profile_is_no_choice_in_use()
+    {
+        var gone = "66666666-6666-6666-6666-666666666666";
+        Assert.Equal(-1, LegRules.Choices(Rows(), Rule(700) with { Template = gone }, listed: false).Chosen);
+        Assert.Equal(-1, LegRules.Choices(Rows(), Rule(700) with { Listed = gone }, listed: true).Chosen);
     }
 }

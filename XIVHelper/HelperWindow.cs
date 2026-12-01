@@ -1,17 +1,20 @@
 using System.Numerics;
 using Dalamud.Bindings.ImGui;
+using Dalamud.Interface;
+using Dalamud.Interface.Utility;
 using Dalamud.Interface.Windowing;
+using Dalamud.Plugin;
+using Dalamud.Plugin.Services;
+using RebornMaterial;
 using XIVHelper.HotbarButton;
 using XIVHelper.Setup;
 
 namespace XIVHelper;
 
-/// <summary>The plugin's window, and the question it asks before the setup is saved or forgotten.</summary>
-internal sealed class HelperWindow
+/// <summary>The plugin's window and its save/forget question, drawn with Reborn Material.</summary>
+internal sealed class HelperWindow : IDisposable
 {
-    private const float WrapEm = 30;
-    private static readonly Vector4 Orange = new(1f, 0.48f, 0.10f, 1f);
-    private static readonly Vector4 Amber = new(1f, 0.71f, 0.10f, 1f);
+    private const string Product = "XIV Helper";
 
     private enum Question
     {
@@ -24,19 +27,42 @@ internal sealed class HelperWindow
     private readonly Main main;
     private readonly Asking asking;
     private readonly RsrButton? rsrButton;
+    private readonly IPluginLog log;
+    private bool frameFailed;
 
-    public HelperWindow(RsrButton? rsrButton, SetupWatcher? setup, Action<string>? diag)
+    public HelperWindow(IDalamudPluginInterface pluginInterface, RsrButton? rsrButton, SetupWatcher? setup, IPluginLog log, Action<string>? diag)
     {
         this.rsrButton = rsrButton;
-        asking = new Asking(setup, diag);
-        main = new Main(rsrButton, setup, asking);
-        asking.Answered = main.Say;
-        asking.MainOpen = () => main.IsOpen;
-        windows.AddWindow(main);
-        windows.AddWindow(asking);
+        this.log = log;
+        try
+        {
+            // the size GatherBuddy Reborn draws the library's components at
+            M3.ElementBaseline = 0.75f;
+            M3.Initialize(pluginInterface);
+            M3Brand.Name = Product;
+            M3Brand.FallbackIcon = FontAwesomeIcon.LifeRing;
+            asking = new Asking(setup, log, diag);
+            main = new Main(rsrButton, setup, asking);
+            asking.Answered = main.Say;
+            // a folded window hides the card the question belongs to
+            asking.MainOpen = () => main.IsOpen && !main.IsMinimized;
+            windows.AddWindow(main);
+            windows.AddWindow(asking);
+        }
+        catch
+        {
+            M3.Dispose();
+            throw;
+        }
     }
 
-    public void Open() => main.IsOpen = true;
+    public void Dispose()
+    {
+        windows.RemoveAllWindows();
+        M3.Dispose();
+    }
+
+    public void Open() => main.OpenAndRestore();
 
     public void Toggle()
     {
@@ -45,7 +71,7 @@ internal sealed class HelperWindow
         if (!main.IsOpen) asking.Drop("the window was closed");
     }
 
-    // Dalamud's window menu is an ImGui pop-up, and a pinned window ignores Escape
+    // a pinned window ignores Escape, and neither window has a title bar for Dalamud's menu
     private static void Plain(Window window)
     {
         window.AllowPinning = false;
@@ -55,197 +81,327 @@ internal sealed class HelperWindow
 
     public void Draw()
     {
-        windows.Draw();
-        // after the windows: the icon follows the mouse outside of them while it is dragged to a hotbar
-        rsrButton?.DrawDrag();
+        try
+        {
+            if (!frameFailed)
+            {
+                try
+                {
+                    M3.BeginFrame();
+                }
+                catch (Exception ex)
+                {
+                    // said once, not at every frame; the windows still draw at the sizes last read
+                    frameFailed = true;
+                    log.Error(ex, "the window's component library could not start a frame; its sizes stay as they are until the plugin reloads");
+                }
+            }
+            windows.Draw();
+        }
+        finally
+        {
+            // after the windows: the icon follows the mouse outside of them while it is dragged to a hotbar
+            rsrButton?.DrawDrag();
+        }
     }
 
-    // an auto-sized window has no width of its own to wrap at
-    private static void Wrapped(string text)
+    private static void Note(string id, string text, M3Severity severity, FontAwesomeIcon icon)
     {
-        ImGui.PushTextWrapPos(ImGui.GetCursorPosX() + ImGui.GetFontSize() * WrapEm);
-        ImGui.TextUnformatted(text);
-        ImGui.PopTextWrapPos();
+        M3Widgets.Banner(id, text, severity, icon);
+        ImGui.Dummy(new Vector2(0f, M3.Space1));
     }
 
-    private sealed class Main : Window
+    private static void Muted(string text) => M3Text.Draw(text, M3TextStyle.Muted, wrap: true);
+
+    // the library's RowCombo leaves an empty choice blank
+    private static bool RowCombo(string label, string? supporting, ref int index, IReadOnlyList<string> items, string empty)
     {
+        var widest = M3Widgets.ComboWidthFor(empty);
+        foreach (var item in items) widest = MathF.Max(widest, M3Widgets.ComboWidthFor(item));
+        // the library's own bounds for a dropdown in a row
+        var width = MathF.Min(MathF.Max(160f * M3.Scale, widest), MathF.Max(120f * M3.Scale, M3SettingRow.MaxControlWidth() * 0.6f));
+        var row = M3SettingRow.Begin(label, supporting, new Vector2(width, M3Widgets.ComboHeight));
+        ImGui.SetCursorScreenPos(row.ControlPosition);
+        var before = index;
+        var picked = M3Widgets.Combo("##" + label, ref index, items, width, empty) && index != before;
+        M3SettingRow.End(in row);
+        return picked;
+    }
+
+    private sealed class Main : M3PanelWindow
+    {
+        private static readonly Vector2 FirstSize = new(540, 680);
+        private static readonly WindowSizeConstraints Limits = new()
+        {
+            MinimumSize = new Vector2(380, 280),
+            MaximumSize = new Vector2(float.MaxValue, float.MaxValue),
+        };
+
         private readonly RsrButton? rsrButton;
         private readonly SetupWatcher? setup;
         private readonly Asking asking;
         private ulong saidFor;
-        private IReadOnlyList<string> said = Array.Empty<string>();
+        private SetupWatcher.Outcome? said;
+        private SetupSnapshot? factsOf;
+        private List<SetupFact> facts = new();
 
+        // a new id: the window that sized itself left a size behind under the old one
         public Main(RsrButton? rsrButton, SetupWatcher? setup, Asking asking)
-            : base("XIV Helper###XIVHelperMain", ImGuiWindowFlags.AlwaysAutoResize)
+            : base($"{Product}###XIVHelperWindow", Product, FirstSize, Limits)
         {
             this.rsrButton = rsrButton;
             this.setup = setup;
             this.asking = asking;
+            BlocksGameInput = false;
             Plain(this);
         }
 
-        /// <summary>What a save or a forget did, shown under the buttons.</summary>
-        public void Say(IReadOnlyList<string> lines) => said = lines;
-
-        public override void OnClose() => asking.Drop("the window was closed");
-
-        public override void Draw()
+        public void Say(SetupWatcher.Outcome outcome)
         {
-            ImGui.TextDisabled("RSR hotbar button");
-            if (rsrButton is null) Wrapped("It could not be set up in this session; see the Dalamud log.");
-            else rsrButton.DrawSection();
-            ImGui.Spacing();
-            ImGui.Separator();
-            ImGui.Spacing();
-            ImGui.TextDisabled("Setup");
-            if (setup is null) Wrapped("The setup watch could not be set up in this session; see the Dalamud log.");
-            else DrawSetup(setup);
-            if (setup is null) return;
-            ImGui.Spacing();
-            ImGui.Separator();
-            ImGui.Spacing();
-            ImGui.TextDisabled("Body by leg gear");
-            DrawLegs(setup);
+            var failed = outcome.Ending == SetupWatcher.Ending.Failed;
+            said = failed || outcome.Lines.Count > 0 ? outcome : null;
+            if (!failed) M3Snackbar.Show(outcome.Head, severity: outcome.Ending == SetupWatcher.Ending.Done ? M3Severity.Success : M3Severity.Neutral);
         }
 
-        private static void Coloured(Vector4 colour, string text)
+        public override void OnClose()
         {
-            ImGui.PushStyleColor(ImGuiCol.Text, colour);
-            Wrapped(text);
-            ImGui.PopStyleColor();
+            asking.Drop("the window was closed");
+            base.OnClose();
+        }
+
+        // the info bar's own word, under the title
+        protected override (string Text, Vector4? Color) Status
+        {
+            get
+            {
+                if (setup?.Look() is not { Character: not 0 } view) return (string.Empty, null);
+                var scheme = M3.Scheme;
+                var text = SetupWatch.Bar(view.Verdict).Text;
+                return view.Verdict switch
+                {
+                    SetupVerdict.Ok => (text, scheme.Success),
+                    SetupVerdict.Changed => (text, scheme.Error),
+                    SetupVerdict.Unknown => (text, scheme.Warning),
+                    SetupVerdict.Checking => (text, null),
+                    _ => ("No setup saved", null),
+                };
+            }
+        }
+
+        protected override void DrawContents()
+        {
+            DrawButton();
+            DrawSetup();
+            if (setup is not null) DrawLegs(setup);
+        }
+
+        private void DrawButton()
+        {
+            using var card = M3Card.Begin("##button", "Rotation button", FontAwesomeIcon.Crosshairs,
+                subtitle: "A hotbar button that shows whether Rotation Solver Reborn runs, and switches it.");
+            if (rsrButton is null)
+            {
+                Note("##buttonMissing", "It could not be set up in this session; see the Dalamud log.", M3Severity.Error, FontAwesomeIcon.ExclamationTriangle);
+                return;
+            }
+            var scheme = M3.Scheme;
+            var (state, colour) = rsrButton.Running switch
+            {
+                true => ("Running", scheme.Success),
+                false => ("Off", scheme.OnSurfaceVariant),
+                null => ("Not loaded", scheme.Warning),
+            };
+            M3Widgets.RowValue("Rotation Solver Reborn", state, color: colour);
+            var icon = new Vector2(48f * ImGuiHelpers.GlobalScale);
+            var row = M3SettingRow.Begin("Hotbar icon", "Drag it onto a hotbar slot. The slot then shows the state, and a press flips it.",
+                icon + ImGui.GetStyle().FramePadding * 2f);
+            ImGui.SetCursorScreenPos(row.ControlPosition);
+            rsrButton.DrawDragSource(icon);
+            M3SettingRow.End(in row);
+        }
+
+        private void DrawSetup()
+        {
+            using var card = M3Card.Begin("##setup", "Setup", FontAwesomeIcon.UserCheck,
+                subtitle: "Whether this character's mods and Customize+ edits are still as saved.");
+            if (setup is null)
+            {
+                Note("##setupMissing", "The setup watch could not be set up in this session; see the Dalamud log.", M3Severity.Error, FontAwesomeIcon.ExclamationTriangle);
+                return;
+            }
+            var view = setup.Look();
+            if (view.Character != saidFor)
+            {
+                saidFor = view.Character;
+                said = null;
+            }
+            if (view.Character == 0)
+            {
+                Muted("Log in on a character to see its setup.");
+                return;
+            }
+            DrawVerdict(view);
+            if (view.Saved is { } saved) DrawSaved(saved);
+
+            M3Widgets.SectionLabel("Info bar");
+            // read only while a setup is watched, so only then is it current
+            if (view.Template is not null && view.Verdict != SetupVerdict.Hidden && view.SavedError is null)
+                M3Widgets.RowValue("Customize+ template in use", view.Template, view.Profile is null ? null : $"In the profile \"{view.Profile}\".");
+            var showName = view.ShowName;
+            if (M3Widgets.RowSwitch("Name the template in the info bar", ref showName, "Adds the Customize+ template in use to the setup entry.")) setup.SetShowName(showName);
+
+            var save = view.Saved is null ? "Save this as the setup..." : "Save the current state...";
+            var forgettable = view.Saved is not null || view.SavedError is not null;
+            var gap = M3.Space2;
+            var width = M3Widgets.ButtonWidth(FontAwesomeIcon.Save, save) + (forgettable ? gap + M3Widgets.ButtonWidth(FontAwesomeIcon.TrashAlt, "Forget...") : 0f);
+            ImGui.Dummy(new Vector2(0f, M3.Space1));
+            ImGui.SetCursorPosX(ImGui.GetCursorPosX() + MathF.Max(0f, ImGui.GetContentRegionAvail().X - M3Card.RightInset - width));
+            if (forgettable)
+            {
+                if (M3Widgets.Button("##setupForget", "Forget...", M3ButtonStyle.Outlined, FontAwesomeIcon.TrashAlt))
+                {
+                    said = null;
+                    asking.Ask(Question.Forget, view.Character, null);
+                }
+                ImGui.SameLine(0f, gap);
+            }
+            if (M3Widgets.Button("##setupSave", save, M3ButtonStyle.Filled, FontAwesomeIcon.Save))
+            {
+                said = null;
+                asking.Ask(Question.Save, view.Character, setup.Prepare());
+            }
+            if (said is not { } outcome) return;
+            ImGui.Dummy(new Vector2(0f, M3.Space1));
+            // a save that went through said so in passing; cautions and failures stay
+            var failed = outcome.Ending == SetupWatcher.Ending.Failed;
+            var lines = failed ? outcome.Lines.Prepend(outcome.Head).ToList() : outcome.Lines;
+            for (var i = 0; i < lines.Count; i++)
+                Note($"##setupSaid{i}", lines[i], failed ? M3Severity.Error : M3Severity.Warning, FontAwesomeIcon.ExclamationTriangle);
+        }
+
+        private static void DrawVerdict(SetupWatcher.View view)
+        {
+            var scheme = M3.Scheme;
+            switch (view.Verdict)
+            {
+                case SetupVerdict.Ok:
+                    Note("##setupVerdict", "Nothing differs from the saved setup.", M3Severity.Success, FontAwesomeIcon.CheckCircle);
+                    break;
+                case SetupVerdict.Checking:
+                    Note("##setupVerdict", "Just logged in or loaded: a difference is waited out before it counts as a change.", M3Severity.Info, FontAwesomeIcon.HourglassHalf);
+                    break;
+                case SetupVerdict.Changed:
+                    Note("##setupVerdict", "Different from the saved setup:", M3Severity.Error, FontAwesomeIcon.ExclamationTriangle);
+                    foreach (var line in view.Lines) M3Text.Bullet(line, dot: scheme.Error);
+                    break;
+                case SetupVerdict.Unknown:
+                    Note("##setupVerdict", "Not checked:", M3Severity.Warning, FontAwesomeIcon.QuestionCircle);
+                    foreach (var line in view.Lines) M3Text.Bullet(line, dot: scheme.Warning);
+                    break;
+                default:
+                    Note("##setupVerdict", "No setup is saved for this character, so nothing is watched.", M3Severity.Info, FontAwesomeIcon.InfoCircle);
+                    break;
+            }
+        }
+
+        private void DrawSaved(SetupSnapshot saved)
+        {
+            if (!ReferenceEquals(saved, factsOf))
+            {
+                factsOf = saved;
+                facts = SetupWatch.Facts(saved);
+            }
+            M3Widgets.SectionLabel("Saved setup");
+            foreach (var fact in facts)
+            {
+                M3Widgets.RowValue(fact.Label, fact.Value);
+                if (fact.Items is not { Count: > 0 } items) continue;
+                ImGui.Indent(M3.Space2);
+                foreach (var item in items) M3Text.Bullet(item, M3TextStyle.Muted);
+                ImGui.Unindent(M3.Space2);
+            }
         }
 
         private static void DrawLegs(SetupWatcher watch)
         {
+            using var card = M3Card.Begin("##legs", "Body by leg gear", FontAwesomeIcon.Socks,
+                subtitle: "Ticks one Customize+ template or another by the leg gear that is drawn.");
             var view = watch.LookLegs();
             if (view.Character == 0)
             {
-                Wrapped("Log in on a character to see its rule.");
+                Muted("Log in on a character to see its rule.");
                 return;
             }
-            Wrapped($"Leg gear drawn now: {view.LegsLabel}.");
-            if (view.RuleError is { } broken) Coloured(Amber, broken);
+            if (view.RuleError is { } broken) Note("##legsBroken", broken, M3Severity.Warning, FontAwesomeIcon.ExclamationTriangle);
             if (view.Rule is { } rule)
             {
+                var unfit = view.State == LegState.Unfit;
+                var state = LegRules.StateLine(view.State, view.TemplateName ?? "", view.ListedName, view.Unfit);
                 var on = rule.On;
-                if (ImGui.Checkbox("Switch templates by leg gear", ref on)) watch.SetRule(rule with { On = on });
-                var template = view.TemplateName ?? "";
-                Wrapped(LegRules.RuleLine(template, view.ListedName));
-                if (rule.Models.Count == 0) Wrapped("- none yet");
-                foreach (var model in rule.Models) Wrapped("- " + watch.LegLabel(model));
-                var state = LegRules.StateLine(view.State, template, view.ListedName, view.Unfit);
-                if (view.State == LegState.Unfit) Coloured(Amber, state);
-                else Wrapped(state);
-                if (view.Fault is { } fault) Coloured(Orange, fault);
+                if (M3Widgets.RowSwitch("Switch templates by leg gear", ref on, unfit ? null : state)) watch.SetRule(rule with { On = on });
+                if (unfit) Note("##legsUnfit", state, M3Severity.Warning, FontAwesomeIcon.ExclamationTriangle);
+                if (view.Fault is { } fault) Note("##legsFault", fault, M3Severity.Error, FontAwesomeIcon.ExclamationTriangle);
             }
-            else if (view.RuleError is null) Wrapped(LegRules.StateLine(LegState.NoRule, "", null));
-
-            // a header and radio buttons, not combos: a combo's list is an ImGui pop-up
-            if (!ImGui.CollapsingHeader("Change the rule")) return;
-            if (view.Rows.Count == 0 || view.Profile is not { } profile)
-                Wrapped("Customize+ lists no templates of a profile of this character's own, so there is none to pick.");
             else
             {
-                var fits = view.Rule is { } current && current.Profile == profile ? current : null;
-                Wrapped("Ticked under other leg gear:");
-                foreach (var row in view.Rows)
-                {
-                    var picked = fits?.Template == row.Id;
-                    if (!ImGui.RadioButton($"{row.Name}##legsTemplate{row.Id}", picked) || picked) continue;
-                    // a rule made or moved here starts switched off: one click must not change how the character looks
-                    watch.SetRule(new LegRule
-                    {
-                        On = fits?.On ?? false,
-                        Profile = profile,
-                        Template = row.Id,
-                        Listed = fits is null ? "" : fits.Listed == row.Id ? fits.Template : fits.Listed,
-                        Models = view.Rule?.Models.ToList() ?? new List<int>(),
-                    });
-                }
-                if (fits is not null)
-                {
-                    Wrapped("Ticked in its place while listed leg gear is drawn:");
-                    if (ImGui.RadioButton("nothing##legsListedNone", fits.Listed.Length == 0) && fits.Listed.Length > 0) watch.SetRule(fits with { Listed = "" });
-                    foreach (var row in view.Rows)
-                    {
-                        if (row.Id == fits.Template) continue;
-                        var picked = fits.Listed == row.Id;
-                        if (ImGui.RadioButton($"{row.Name}##legsListed{row.Id}", picked) && !picked) watch.SetRule(fits with { Listed = row.Id });
-                    }
-                }
+                if (view.RuleError is null) Muted(LegRules.StateLine(LegState.NoRule, "", null));
+                M3Widgets.RowValue("Leg gear drawn now", view.LegsLabel);
             }
-            if (view.Rule is { } listed)
-            {
-                var addable = view.Legs is { } drawn && !listed.Models.Contains(drawn);
-                ImGui.BeginDisabled(!addable);
-                if (ImGui.Button("Add the leg gear drawn now") && view.Legs is { } add) watch.SetRule(LegRules.With(listed, add));
-                ImGui.EndDisabled();
-                foreach (var model in listed.Models)
-                    if (ImGui.Button($"Take out {watch.LegLabel(model)}##legsOut{model}")) watch.SetRule(LegRules.Without(listed, model));
-                if (ImGui.Button("Remove the rule")) watch.SetRule(null);
-            }
-            Wrapped(LegRules.Hint(view.Watched));
+
+            if (view.Rows.Count == 0 || view.Profile is not { } profile)
+                Muted("Customize+ lists no templates of a profile of this character's own, so there is none to pick.");
+            else DrawTemplates(watch, view, profile);
+            if (view.Rule is { } listed) DrawListed(watch, view, listed);
+            ImGui.Dummy(new Vector2(0f, M3.Space1));
+            M3Text.Draw(LegRules.Hint(view.Watched), M3TextStyle.Faint, wrap: true);
         }
 
-        private void DrawSetup(SetupWatcher watch)
+        private static void DrawTemplates(SetupWatcher watch, SetupWatcher.LegsView view, string profile)
         {
-            var view = watch.Look();
-            if (view.Character != saidFor)
-            {
-                saidFor = view.Character;
-                said = Array.Empty<string>();
-            }
-            if (view.Character == 0)
-            {
-                Wrapped("Log in on a character to see its setup.");
-                return;
-            }
-            var state = SetupWatch.Bar(view.Verdict).Text;
-            switch (view.Verdict)
-            {
-                case SetupVerdict.Changed: ImGui.TextColored(Orange, state); break;
-                case SetupVerdict.Unknown: ImGui.TextColored(Amber, state); break;
-                case SetupVerdict.Hidden: Wrapped("No setup is saved for this character, so nothing is watched."); break;
-                default: ImGui.TextUnformatted(state); break;
-            }
-            if (view.Saved is { } saved) Wrapped($"Saved on {SetupWatch.When(saved.SavedAt)}: {SetupWatch.Summary(saved)}.");
-            if (view.Verdict is SetupVerdict.Changed or SetupVerdict.Unknown)
-            {
-                Wrapped(view.Verdict == SetupVerdict.Changed ? "Different now:" : "Not checked:");
-                foreach (var line in view.Lines) Wrapped("- " + line);
-            }
-            // read only while a setup is watched, so only then is it current
-            if (view.Template is not null && view.Verdict != SetupVerdict.Hidden && view.SavedError is null)
-                Wrapped($"Customize+ template in use: {view.Template}" + (view.Profile is null ? "" : $" (profile \"{view.Profile}\")"));
+            string Name(string id) => view.Rows.FirstOrDefault(row => string.Equals(row.Id, id, StringComparison.OrdinalIgnoreCase))?.Name ?? id;
+            var fits = LegRules.Fitting(view.Rule, profile);
+            var (ids, chosen) = LegRules.Choices(view.Rows, fits, listed: false);
+            var hint = view.Rule is null ? "Pick one to make a rule. It starts switched off."
+                : fits is null ? "The rule is for another profile. Picking one moves it here, switched off."
+                : "Ticked whenever the leg gear drawn is not in the list.";
+            if (RowCombo("Template under other leg gear", hint, ref chosen, ids.ConvertAll(Name), "Pick a template") && chosen >= 0 && chosen < ids.Count)
+                watch.SetRule(LegRules.Picked(view.Rule, profile, ids[chosen]));
+            if (fits is null) return;
+            var (others, other) = LegRules.Choices(view.Rows, fits, listed: true);
+            var names = others.ConvertAll(id => id.Length == 0 ? "Nothing" : Name(id));
+            if (RowCombo("Template under listed leg gear", "Ticked in its place while leg gear from the list is drawn.", ref other, names, "Not in this profile")
+                && other >= 0 && other < others.Count)
+                watch.SetRule(fits with { Listed = others[other] });
+        }
 
-            ImGui.Spacing();
-            var showName = view.ShowName;
-            if (ImGui.Checkbox("Name the template in the info bar", ref showName)) watch.SetShowName(showName);
-
-            if (ImGui.Button(view.Saved is null ? "Save this as the setup..." : "Save the current state..."))
-            {
-                said = Array.Empty<string>();
-                asking.Ask(Question.Save, view.Character, watch.Prepare());
-            }
-            if (view.Saved is not null || view.SavedError is not null)
-            {
-                ImGui.SameLine();
-                if (ImGui.Button("Forget..."))
-                {
-                    said = Array.Empty<string>();
-                    asking.Ask(Question.Forget, view.Character, null);
-                }
-            }
-            foreach (var line in said) Wrapped(line);
+        private static void DrawListed(SetupWatcher watch, SetupWatcher.LegsView view, LegRule rule)
+        {
+            M3Widgets.SectionLabel("Listed leg gear");
+            if (rule.Models.Count == 0) Muted("None yet.");
+            foreach (var model in rule.Models)
+                if (M3Widgets.RowIconButton($"{watch.LegLabel(model)}##legsOut{model}", FontAwesomeIcon.Times, tooltip: "Take it out of the list"))
+                    watch.SetRule(LegRules.Without(rule, model));
+            var addable = view.Legs is { } drawn && !rule.Models.Contains(drawn);
+            var why = view.Legs is null ? null : addable ? null : "It is in the list already.";
+            if (M3Widgets.RowButton("Drawn now: " + view.LegsLabel, "Add", why, M3ButtonStyle.Tonal, FontAwesomeIcon.Plus, addable) && view.Legs is { } add)
+                watch.SetRule(LegRules.With(rule, add));
+            M3Widgets.Divider();
+            if (M3Widgets.RowHoldButton("Remove the rule", "Hold to remove", "The templates then stay as they are ticked in Customize+.", icon: FontAwesomeIcon.TrashAlt))
+                watch.SetRule(null);
         }
     }
 
-    /// <summary>A window, not an ImGui pop-up: one of those left open and no longer drawn keeps the mouse from the game.</summary>
-    private sealed class Asking : Window
+    // not a modal: a pop-up opened and then never drawn keeps the mouse from the game
+    private sealed class Asking : M3Window
     {
-        private const string Id = "###XIVHelperQuestion";
+        private static readonly WindowSizeConstraints Limits = new()
+        {
+            MinimumSize = new Vector2(380, 0),
+            MaximumSize = new Vector2(560, 720),
+        };
+
         private readonly SetupWatcher? setup;
+        private readonly IPluginLog log;
         private readonly Action<string>? diag;
         private Question question;
         private ulong askedFor;
@@ -253,17 +409,20 @@ internal sealed class HelperWindow
         private SetupWatcher.Pending? pending;
         private bool placing;
 
-        public Action<IReadOnlyList<string>>? Answered { get; set; }
+        public Action<SetupWatcher.Outcome>? Answered { get; set; }
 
         public Func<bool>? MainOpen { get; set; }
 
-        public Asking(SetupWatcher? setup, Action<string>? diag)
-            : base("Question" + Id, ImGuiWindowFlags.AlwaysAutoResize | ImGuiWindowFlags.NoCollapse | ImGuiWindowFlags.NoSavedSettings)
+        public Asking(SetupWatcher? setup, IPluginLog log, Action<string>? diag)
+            : base("XIV Helper question###XIVHelperQuestion", ImGuiWindowFlags.NoTitleBar | ImGuiWindowFlags.AlwaysAutoResize | ImGuiWindowFlags.NoSavedSettings)
         {
             this.setup = setup;
+            this.log = log;
             this.diag = diag;
+            BlocksGameInput = false;
             Plain(this);
             PositionCondition = ImGuiCond.Always;
+            SizeConstraints = Limits;
         }
 
         public void Ask(Question what, ulong character, SetupWatcher.Pending? asked)
@@ -272,7 +431,6 @@ internal sealed class HelperWindow
             askedFor = character;
             askedAt = DateTime.UtcNow;
             pending = asked;
-            WindowName = (what == Question.Save ? "Save the setup?" : "Forget the setup?") + Id;
             // beside the mouse, not under it: a second click of a double click lands on nothing
             Position = ImGui.GetMousePos() + new Vector2(12, 12);
             placing = true;
@@ -295,15 +453,25 @@ internal sealed class HelperWindow
         {
             if (!IsOpen) return;
             if (setup is null || question == Question.None) Drop("nothing to ask");
-            else if (MainOpen?.Invoke() == false) Drop("the window was closed");
+            else if (MainOpen?.Invoke() == false) Drop("the window was closed or folded");
             else if (SetupWatch.Refusal(askedFor, setup.Look().Character, askedAt, DateTime.UtcNow) is { } stale) Drop(stale);
         }
 
-        // the close button and Escape answer "no"
+        // Escape answers "no"
         public override void OnClose()
         {
             if (question != Question.None) Drop("closed without an answer");
+            base.OnClose();
         }
+
+        // the library's dialog shape, on a window of our own
+        protected override void PreDrawThemed()
+        {
+            ImGui.PushStyleVar(ImGuiStyleVar.WindowPadding, new Vector2(24f) * M3.Scale);
+            ImGui.PushStyleVar(ImGuiStyleVar.WindowRounding, M3.ShapeExtraLarge);
+        }
+
+        protected override void PostDrawThemed() => ImGui.PopStyleVar(2);
 
         public override void Draw()
         {
@@ -314,37 +482,78 @@ internal sealed class HelperWindow
                 Position = null;
             }
             if (setup is null) return;
+            try
+            {
+                DrawQuestion(setup);
+            }
+            catch (Exception ex)
+            {
+                // Dalamud shows its error page in a window whose draw threw, until the plugin reloads
+                log.Error(ex, "the setup question could not be drawn");
+                Drop("it could not be drawn");
+                Answered?.Invoke(new SetupWatcher.Outcome(SetupWatcher.Ending.Failed, $"the question could not be shown ({ex.Message}); see the Dalamud log.", Array.Empty<string>()));
+            }
+        }
+
+        private void DrawQuestion(SetupWatcher setup)
+        {
             if (question == Question.Save && pending is { } asked)
             {
-                Wrapped(asked.Head);
-                foreach (var line in asked.Lines) Wrapped("- " + line);
-                ImGui.Spacing();
-                if (asked.Snapshot is not null)
+                Head(asked.Snapshot is null ? "Nothing to save" : "Save the setup?", asked.Head);
+                foreach (var line in asked.Lines) M3Text.Bullet(line);
+                if (asked.Snapshot is null)
                 {
-                    if (ImGui.Button("Save"))
-                    {
+                    if (Answer("Close") == 0) Drop("answered: no");
+                    return;
+                }
+                switch (Answer("Cancel", ("Save", M3ButtonStyle.Filled)))
+                {
+                    case 0:
+                        Drop("answered: no");
+                        break;
+                    case 1:
                         Answered?.Invoke(setup.Confirm(asked));
                         Drop("answered: save");
-                    }
-                    ImGui.SameLine();
+                        break;
                 }
-                if (ImGui.Button(asked.Snapshot is null ? "Close" : "Cancel")) Drop("answered: no");
-                // a key press on a fresh question lands on the answer that changes nothing
-                ImGui.SetItemDefaultFocus();
             }
             else if (question == Question.Forget)
             {
-                Wrapped(SetupWatch.ForgetQuestion);
-                ImGui.Spacing();
-                if (ImGui.Button("Forget"))
+                Head("Forget the setup?", SetupWatch.ForgetQuestion);
+                switch (Answer("Cancel", ("Forget", M3ButtonStyle.Danger)))
                 {
-                    Answered?.Invoke(setup.Forget(askedFor, askedAt));
-                    Drop("answered: forget");
+                    case 0:
+                        Drop("answered: no");
+                        break;
+                    case 1:
+                        Answered?.Invoke(setup.Forget(askedFor, askedAt));
+                        Drop("answered: forget");
+                        break;
                 }
-                ImGui.SameLine();
-                if (ImGui.Button("Cancel")) Drop("answered: no");
-                ImGui.SetItemDefaultFocus();
             }
+        }
+
+        private static void Head(string headline, string supporting)
+        {
+            M3Text.Draw(headline, M3TextStyle.Heading, wrap: true);
+            ImGui.Dummy(new Vector2(0f, M3.Space2));
+            Muted(supporting);
+            ImGui.Dummy(new Vector2(0f, M3.Space2));
+        }
+
+        // returns the answer pressed (0 = no), or -1
+        private static int Answer(string no, (string Label, M3ButtonStyle Style)? yes = null)
+        {
+            var gap = M3.Space2;
+            var width = M3Widgets.ButtonWidth(FontAwesomeIcon.None, no) + (yes is { } wide ? gap + M3Widgets.ButtonWidth(FontAwesomeIcon.None, wide.Label) : 0f);
+            ImGui.Dummy(new Vector2(0f, M3.Space3));
+            ImGui.SetCursorPosX(ImGui.GetCursorPosX() + MathF.Max(0f, ImGui.GetContentRegionAvail().X - width));
+            var pressed = M3Widgets.Button("##answerNo", no, M3ButtonStyle.Text) ? 0 : -1;
+            // a key press on a fresh question lands on the answer that changes nothing
+            ImGui.SetItemDefaultFocus();
+            if (yes is not { } action) return pressed;
+            ImGui.SameLine(0f, gap);
+            return M3Widgets.Button("##answerYes", action.Label, action.Style) ? 1 : pressed;
         }
     }
 }

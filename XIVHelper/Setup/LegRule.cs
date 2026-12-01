@@ -113,6 +113,38 @@ public static class LegRules
         return x.On == y.On && x.Profile == y.Profile && x.Template == y.Template && x.Listed == y.Listed && x.Models.SequenceEqual(y.Models);
     }
 
+    /// <summary>The rule when it is for this profile, else null.</summary>
+    public static LegRule? Fitting(LegRule? rule, string? profile)
+        => rule is not null && profile is not null && Spelled(rule.Profile) == Spelled(profile) ? rule : null;
+
+    /// <summary>The rule after a template of <paramref name="profile"/> is picked for other leg gear. A rule made this
+    /// way, or moved here from another profile, starts switched off, so that one click cannot change how the character
+    /// looks; its leg models are kept. Picking the template for listed leg gear trades the two.</summary>
+    public static LegRule Picked(LegRule? rule, string profile, string template)
+    {
+        var fits = Fitting(rule, profile);
+        return Tidy(new LegRule
+        {
+            On = fits?.On ?? false,
+            Profile = profile,
+            Template = template,
+            Listed = fits is null ? "" : Spelled(fits.Listed) == Spelled(template) ? fits.Template : fits.Listed,
+            Models = rule?.Models.ToList() ?? new List<int>(),
+        });
+    }
+
+    /// <summary>What a dropdown offers, as template ids in the profile's order, and the place of the one in use (-1 when
+    /// none of them is). The one for listed leg gear leaves out the rule's own template and starts with "", for nothing.</summary>
+    public static (List<string> Ids, int Chosen) Choices(IReadOnlyList<SetupTemplate> rows, LegRule? rule, bool listed)
+    {
+        var ids = rows.Select(row => Spelled(row.Id)).ToList();
+        if (!listed) return (ids, rule is null ? -1 : ids.IndexOf(Spelled(rule.Template)));
+        if (rule is null) return (new List<string>(), -1);
+        ids.RemoveAll(id => id == Spelled(rule.Template));
+        ids.Insert(0, "");
+        return (ids, ids.IndexOf(Spelled(rule.Listed)));
+    }
+
     public static LegRule With(LegRule rule, int model) => Tidy(rule with { Models = rule.Models.Append(model).ToList() });
 
     public static LegRule Without(LegRule rule, int model) => Tidy(rule with { Models = rule.Models.Where(m => m != model).ToList() });
@@ -154,11 +186,6 @@ public static class LegRules
         if (legs is not { } model) return LegState.Unread;
         return IsListed(rule, model) ? LegState.ListedGear : LegState.OtherGear;
     }
-
-    /// <summary>The rule in words, above its list of leg gear. <paramref name="listed"/> is null when the rule has no second template.</summary>
-    public static string RuleLine(string template, string? listed) => listed is null
-        ? $"\"{template}\" is ticked in the Customize+ profile, except while this leg gear is drawn:"
-        : $"\"{template}\" is ticked in the Customize+ profile; while this leg gear is drawn, \"{listed}\" is ticked in its place:";
 
     public static string StateLine(LegState state, string template, string? listed, string? why = null) => state switch
     {

@@ -41,7 +41,7 @@ public sealed class Plugin : IDalamudPlugin
     private readonly HornReentry? horn;
     private readonly StanceWatcher? stance;
     private readonly SetupWatcher? setup;
-    private readonly HelperWindow window;
+    private readonly HelperWindow? window;
     private int busy;
     private DateTime? reminderShownAt;
     private DateTime lastReminderCheck = DateTime.MinValue;
@@ -136,16 +136,31 @@ public sealed class Plugin : IDalamudPlugin
             diag?.Write($"RSR button unavailable: {ex.GetType().Name}: {ex.Message}");
             AttentionFile.Set(AttentionPath, "RSRButton", $"the RSR hotbar button could not be set up at {DateTime.Now:HH:mm} ({ex.GetType().Name}: {ex.Message})");
         }
-        window = new HelperWindow(rsrButton, setup, diag is null ? null : diag.Write);
-        if (setup is not null) setup.OpenWindow = window.Open;
-        pluginInterface.UiBuilder.Draw += window.Draw;
-        pluginInterface.UiBuilder.OpenMainUi += window.Open;
+        try
+        {
+            window = MakeWindow();
+            if (setup is not null) setup.OpenWindow = window.Open;
+            pluginInterface.UiBuilder.Draw += window.Draw;
+            pluginInterface.UiBuilder.OpenMainUi += window.Open;
+            AttentionFile.Set(AttentionPath, "Window", null);
+        }
+        catch (Exception ex)
+        {
+            // the window's component library is a file of its own; the watches run without it
+            log.Error(ex, "the window could not be set up");
+            diag?.Write($"window unavailable: {ex.GetType().Name}: {ex.Message}");
+            AttentionFile.Set(AttentionPath, "Window", $"the /helper window could not be set up at {DateTime.Now:HH:mm} ({ex.GetType().Name}: {ex.Message}); a setup cannot be saved or forgotten until it loads");
+        }
         // last: the plugin is built off the game's thread, and a command typed meanwhile needs everything above
         commands.AddHandler(Command, new CommandInfo(OnCommand)
         {
             HelpMessage = HelperCommands.Help,
         });
     }
+
+    // not inlined: a missing library file then fails inside the caller's try
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+    private HelperWindow MakeWindow() => new(pluginInterface, rsrButton, setup, log, diag is null ? null : diag.Write);
 
     public void Dispose()
     {
@@ -154,11 +169,16 @@ public sealed class Plugin : IDalamudPlugin
         clientState.TerritoryChanged -= OnTerritoryChanged;
         framework.Update -= OnUpdate;
         commands.RemoveHandler(Command);
-        pluginInterface.UiBuilder.OpenMainUi -= window.Open;
-        pluginInterface.UiBuilder.Draw -= window.Draw;
+        if (window is not null)
+        {
+            pluginInterface.UiBuilder.OpenMainUi -= window.Open;
+            pluginInterface.UiBuilder.Draw -= window.Draw;
+        }
         // first, and on its own: a hold must be released whatever else fails to unload
         try { stance?.Dispose(); }
         catch (Exception ex) { log.Error(ex, "the stance watch did not unload cleanly"); }
+        try { window?.Dispose(); }
+        catch (Exception ex) { log.Error(ex, "the window did not unload cleanly"); }
         try { setup?.Dispose(); }
         catch (Exception ex) { log.Error(ex, "the setup watch did not unload cleanly"); }
         rsrButton?.Dispose();
@@ -367,11 +387,14 @@ public sealed class Plugin : IDalamudPlugin
         var (what, rest) = HelperCommands.Parse(args);
         switch (what)
         {
-            case HelperCommand.Window:
+            case HelperCommand.Window when window is not null:
                 window.Toggle();
                 return;
-            case HelperCommand.OpenWindow:
+            case HelperCommand.OpenWindow when window is not null:
                 window.Open();
+                return;
+            case HelperCommand.Window or HelperCommand.OpenWindow:
+                chat.Print("XIV Helper: the window could not be set up in this session; see the Dalamud log.");
                 return;
             case HelperCommand.Horn:
                 chat.Print("XIV Helper: " + (horn?.Command(rest) ?? "the re-entry watch could not be set up in this session; see the Dalamud log."));

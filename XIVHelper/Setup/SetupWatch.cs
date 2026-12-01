@@ -60,6 +60,9 @@ public sealed class SetupSnapshot
     public Dictionary<string, string>? BonesListed { get; set; }
 }
 
+/// <summary>One line of the saved setup in the window: a label, its value, and what the value counts when it is a count.</summary>
+public sealed record SetupFact(string Label, string Value, IReadOnlyList<string>? Items = null);
+
 /// <summary>One look at the live state. Parts missing from <paramref name="Known"/> could not be read and are not compared.
 /// <paramref name="Transient"/>: the character is not there to ask about (a loading screen), so the last verdict stands.</summary>
 public sealed record SetupReading(SetupSnapshot Snapshot, SetupPart Known, IReadOnlyList<string> Problems, bool Transient = false)
@@ -476,7 +479,7 @@ public static class SetupWatch
         if (!snapshot.PenumbraLoaded) parts.Add("Penumbra not loaded");
         else
         {
-            var names = snapshot.Mods.Values.Select(m => m.Name).OrderBy(n => n, StringComparer.Ordinal).ToList();
+            var names = ModNames(snapshot);
             var mods = names.Count == 0 ? "no mods on" : $"{names.Count} mod(s) on ({string.Join("; ", names)})";
             parts.Add($"collection \"{snapshot.Collection}\" with {mods}" + (snapshot.PenumbraOn ? "" : ", Penumbra switched off"));
         }
@@ -491,6 +494,42 @@ public static class SetupWatch
         }
         return string.Join("; ", parts);
     }
+
+    public static List<string> ModNames(SetupSnapshot snapshot) => snapshot.Mods.Values.Select(m => m.Name).OrderBy(n => n, StringComparer.Ordinal).ToList();
+
+    /// <summary>The saved setup as labelled values, for the window; <see cref="Summary"/> says the same in one line.</summary>
+    public static List<SetupFact> Facts(SetupSnapshot snapshot)
+    {
+        var facts = new List<SetupFact> { new("Saved", When(snapshot.SavedAt)) };
+        if (!snapshot.PenumbraLoaded) facts.Add(new("Penumbra", "not loaded"));
+        else
+        {
+            if (!snapshot.PenumbraOn) facts.Add(new("Penumbra", "switched off"));
+            facts.Add(new("Penumbra collection", snapshot.Collection));
+            var names = ModNames(snapshot);
+            facts.Add(new("Mods on", names.Count.ToString(CultureInfo.InvariantCulture), names));
+        }
+        if (!snapshot.CustomizeLoaded)
+        {
+            facts.Add(new("Customize+", "not loaded"));
+            return facts;
+        }
+        if (!snapshot.CustomizeOn) facts.Add(new("Customize+", "\"Enable Customize+\" off"));
+        if (snapshot.CustomizeHooksFailed) facts.Add(new("Customize+ game hooks", "failed"));
+        if (snapshot.Profile is null) facts.Add(new("Customize+ profile", "none on"));
+        else if (snapshot is { Rule: not null, BonesListed: { } listed })
+        {
+            facts.Add(new("Bones edited under other leg gear", Edited(snapshot.Bones).ToString(CultureInfo.InvariantCulture)));
+            facts.Add(new("Bones edited under listed leg gear", Edited(listed).ToString(CultureInfo.InvariantCulture)));
+        }
+        else facts.Add(new("Bones edited", Edited(snapshot.Bones).ToString(CultureInfo.InvariantCulture)));
+        facts.Add(new("Root editing", OnOff(snapshot.RootEditing)));
+        facts.Add(new("Leg gear rule", snapshot.Rule is { } rule ? $"on (leg models: {LegRules.Models(rule)})" : "none"));
+        return facts;
+    }
+
+    // the window's own word for a save: the saved setup is listed right above it
+    public const string SavedHead = "Setup saved.";
 
     public static string SavedLine(SetupSnapshot snapshot) => $"setup saved: {Summary(snapshot)}.";
 

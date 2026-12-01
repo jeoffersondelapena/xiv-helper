@@ -504,4 +504,46 @@ public class SetupWatchTests
         Assert.Equal("setup: 0 look(s)", SetupWatch.StatsTrace(0, 0, 0, 0, 0, default));
         Assert.Equal("setup: first look took 130.6 ms", SetupWatch.FirstLookTrace(130.6));
     }
+
+    [Fact]
+    public void The_saved_setup_reads_as_labelled_values()
+    {
+        var facts = SetupWatch.Facts(Saved());
+        Assert.Equal(new[] { "Saved", "Penumbra collection", "Mods on", "Bones edited", "Root editing", "Leg gear rule" }, facts.Select(f => f.Label));
+        Assert.Equal(SetupWatch.When(SavedAt), facts[0].Value);
+        Assert.Equal("Main look", facts[1].Value);
+        Assert.Equal("2", facts[2].Value);
+        Assert.Equal(new[] { "Skin", "Walk and stance" }, facts[2].Items);
+        Assert.Equal(("2", "off", "none"), (facts[3].Value, facts[4].Value, facts[5].Value));
+        Assert.All(facts.Where(f => f.Label != "Mods on"), f => Assert.Null(f.Items));
+    }
+
+    [Fact]
+    public void The_saved_setup_says_what_was_off_or_not_loaded()
+    {
+        var bare = SetupWatch.Facts(Now(s => { s.PenumbraLoaded = false; s.CustomizeLoaded = false; }));
+        Assert.Equal(new[] { ("Penumbra", "not loaded"), ("Customize+", "not loaded") }, bare.Skip(1).Select(f => (f.Label, f.Value)));
+
+        var off = SetupWatch.Facts(Now(s => { s.PenumbraOn = false; s.CustomizeOn = false; s.CustomizeHooksFailed = true; s.Profile = null; s.RootEditing = true; }));
+        Assert.Contains(off, f => f is { Label: "Penumbra", Value: "switched off" });
+        Assert.Contains(off, f => f is { Label: "Customize+", Value: "\"Enable Customize+\" off" });
+        Assert.Contains(off, f => f is { Label: "Customize+ game hooks", Value: "failed" });
+        Assert.Contains(off, f => f is { Label: "Customize+ profile", Value: "none on" });
+        Assert.Contains(off, f => f is { Label: "Root editing", Value: "on" });
+        Assert.DoesNotContain(off, f => f.Label.StartsWith("Bones edited", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void A_saved_leg_gear_rule_shows_both_bodies()
+    {
+        var rule = new LegRule { Profile = "11111111-1111-1111-1111-111111111111", Template = "22222222-2222-2222-2222-222222222222", Models = new List<int> { 700 } };
+        var facts = SetupWatch.Facts(Now(s =>
+        {
+            s.Rule = rule;
+            s.BonesListed = new Dictionary<string, string> { ["j_sebo_a scale"] = "1 0.95 0.9" };
+        }));
+        Assert.Contains(facts, f => f is { Label: "Bones edited under other leg gear", Value: "2" });
+        Assert.Contains(facts, f => f is { Label: "Bones edited under listed leg gear", Value: "1" });
+        Assert.Contains(facts, f => f is { Label: "Leg gear rule", Value: "on (leg models: 700)" });
+    }
 }

@@ -30,3 +30,5 @@ The hotbar button (XIVHelper/HotbarButton/) is ported from Wrath Combo's custom-
     CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY,
     OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
     OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+The window is drawn with [Reborn Material](https://github.com/LTS-FFXIV/RebornMaterial) by The CombatReborn Team, used unmodified as a library of its own (`RebornMaterial.dll`, fetched from NuGet at build time) under the GNU Lesser General Public License, version 3 or later: https://www.gnu.org/licenses/lgpl-3.0.html. Another build of that library can be put in its place beside the plugin.
