@@ -57,7 +57,7 @@ public class LegRuleTests
         var (rule, error) = LegRules.FromJson(LegRules.ToJson(Pair(700, 12)));
         Assert.Null(error);
         Assert.True(LegRules.Same(Pair(12, 700), rule));
-        Assert.Equal(new[] { 12, 700 }, rule!.Models);
+        Assert.Equal(new[] { 700, 12 }, rule!.Models);
         Assert.Equal(Base, rule.Listed);
         Assert.True(rule.On);
         Assert.Equal("", LegRules.FromJson(LegRules.ToJson(Rule(700))).Rule!.Listed);
@@ -72,7 +72,7 @@ public class LegRuleTests
         Assert.Equal(Profile, rule!.Profile);
         Assert.Equal(Hips, rule.Template);
         Assert.Equal(Base, rule.Listed);
-        Assert.Equal(new[] { 12, 700 }, rule.Models);
+        Assert.Equal(new[] { 700, 12 }, rule.Models);
         Assert.True(LegRules.Same(loose, Pair(12, 700)));
         Assert.False(LegRules.Same(Pair(700), Rule(700)));
     }
@@ -110,7 +110,7 @@ public class LegRuleTests
     [Fact]
     public void Leg_models_are_added_and_removed_without_doubles()
     {
-        Assert.Equal(new[] { 12, 700 }, LegRules.With(Rule(700), 12).Models);
+        Assert.Equal(new[] { 700, 12 }, LegRules.With(Rule(700), 12).Models);
         Assert.Equal(new[] { 700 }, LegRules.With(Rule(700), 700).Models);
         Assert.Equal(new[] { 12 }, LegRules.Without(Rule(700, 12), 700).Models);
         Assert.Equal(new[] { 700 }, LegRules.Without(Rule(700), 5).Models);
@@ -469,6 +469,126 @@ public class LegRuleTests
         Assert.Equal($"legs: template {Hips} unticked, the rule no longer names it (code 0)", LegRules.LetGoTrace(Hips, null, 0));
         Assert.Equal($"legs: template {Hips} is still ticked though the rule no longer names it (Customize+ answered code 2; code 2)",
             LegRules.LetGoTrace(Hips, "Customize+ answered code 2", 2));
+    }
+
+    private static SetupTemplate Row(string id, string name) => new(id, name, false, Array.Empty<SetupBone>());
+
+    // the plain pair, the same pair at two strengths, a strength with only one of the two, and a template of another family
+    private static List<SetupTemplate> Family() => new()
+    {
+        Row(Base, "Tall"),
+        Row(Hips, "Tall with hips"),
+        Row("44444444-4444-4444-4444-444444444444", "Tall with hips (x1.5)"),
+        Row("55555555-5555-5555-5555-555555555555", "Tall (x1.5)"),
+        Row("66666666-6666-6666-6666-666666666666", "Tall with hips (x10)"),
+        Row("77777777-7777-7777-7777-777777777777", "Tall (x10)"),
+        Row("88888888-8888-8888-8888-888888888888", "Tall with hips (x2)"),
+        Row("99999999-9999-9999-9999-999999999999", "Short (x1.5)"),
+    };
+
+    [Fact]
+    public void A_template_name_splits_into_its_stem_and_its_ending_in_brackets()
+    {
+        Assert.Equal(("Tall", "x1.5"), LegRules.Tagged("Tall (x1.5)"));
+        Assert.Equal(("Tall with hips", "x1.5"), LegRules.Tagged(" Tall with hips(x1.5) "));
+        Assert.Equal(("Tall", ""), LegRules.Tagged("Tall"));
+        Assert.Equal(("[old] Tall (a)", "b"), LegRules.Tagged("[old] Tall (a) (b)"));
+        Assert.Equal(("(x1.5)", ""), LegRules.Tagged("(x1.5)"));
+        Assert.Equal(("Tall (x1.5", ""), LegRules.Tagged("Tall (x1.5"));
+        Assert.Equal(("Tall ()", ""), LegRules.Tagged("Tall ()"));
+        Assert.Equal(("Tall", "a (b)"), LegRules.Tagged("Tall (a (b))"));
+        Assert.Equal(("Tall (x1.5))", ""), LegRules.Tagged("Tall (x1.5))"));
+    }
+
+    [Fact]
+    public void The_sets_offered_are_the_endings_both_of_the_rules_templates_have()
+    {
+        var (tags, chosen) = LegRules.Sets(Family(), Pair(700));
+        Assert.Equal(new[] { "", "x1.5", "x10" }, tags);
+        Assert.Equal(0, chosen);
+        var strong = LegRules.InSet(Family(), Pair(700), "x1.5")!;
+        Assert.Equal(("44444444-4444-4444-4444-444444444444", "55555555-5555-5555-5555-555555555555"), (strong.Template, strong.Listed));
+        Assert.True(strong.On);
+        Assert.Equal(new[] { 700 }, strong.Models);
+        Assert.Equal(1, LegRules.Sets(Family(), strong).Chosen);
+        Assert.Equal(new[] { Hips, Base }, LegRules.Dropped(Pair(700), strong));
+        Assert.True(LegRules.Same(Pair(700), LegRules.InSet(Family(), strong, "")));
+        Assert.Null(LegRules.InSet(Family(), Pair(700), "x2"));
+        Assert.Null(LegRules.InSet(Family(), Pair(700), "x3"));
+    }
+
+    [Fact]
+    public void A_rule_with_one_template_is_offered_every_ending_that_template_has()
+    {
+        var (tags, chosen) = LegRules.Sets(Family(), Rule(700));
+        Assert.Equal(new[] { "", "x1.5", "x2", "x10" }, tags);
+        Assert.Equal(0, chosen);
+        Assert.Equal("88888888-8888-8888-8888-888888888888", LegRules.InSet(Family(), Rule(700), "X2")!.Template);
+    }
+
+    [Fact]
+    public void No_set_is_in_use_when_the_two_templates_differ_in_their_endings_or_one_is_gone()
+    {
+        var mixed = Pair(700) with { Template = "44444444-4444-4444-4444-444444444444" };
+        Assert.Equal(-1, LegRules.Sets(Family(), mixed).Chosen);
+        Assert.Equal(new[] { "", "x1.5", "x10" }, LegRules.Sets(Family(), mixed).Tags);
+        Assert.Empty(LegRules.Sets(Family(), Pair(700) with { Listed = "12121212-1212-1212-1212-121212121212" }).Tags);
+        Assert.Empty(LegRules.Sets(Rows(), Rule(700) with { Template = "12121212-1212-1212-1212-121212121212" }).Tags);
+        // two templates of one name: that ending is not offered
+        var twice = Family();
+        twice.Add(Row("abababab-abab-abab-abab-abababababab", "Tall (x1.5)"));
+        Assert.Equal(new[] { "", "x10" }, LegRules.Sets(twice, Pair(700)).Tags);
+    }
+
+    [Fact]
+    public void The_set_in_use_is_shown_even_when_a_namesake_keeps_it_from_being_picked()
+    {
+        var doubled = Family();
+        doubled.Add(Row("abababab-abab-abab-abab-abababababab", "Tall with hips"));
+        var (tags, chosen) = LegRules.Sets(doubled, Pair(700));
+        Assert.Equal(new[] { "", "x1.5", "x10" }, tags);
+        Assert.Equal(0, chosen);
+        Assert.Null(LegRules.InSet(doubled, Pair(700), ""));
+        var strong = LegRules.InSet(doubled, Pair(700), "x1.5")!;
+        Assert.Equal(new[] { "x1.5", "x10" }, LegRules.Sets(doubled, strong).Tags);
+    }
+
+    [Fact]
+    public void A_set_never_names_one_template_for_both_cases()
+    {
+        var rows = new List<SetupTemplate> { Row(Base, "Tall (a)"), Row(Hips, "Tall (b)") };
+        var rule = Pair(700);
+        Assert.Null(LegRules.InSet(rows, rule, "a"));
+        Assert.Null(LegRules.InSet(rows, rule, "b"));
+        Assert.Empty(LegRules.Sets(rows, rule).Tags);
+    }
+
+    [Fact]
+    public void Leg_gear_stays_in_the_order_it_was_added_and_can_be_moved()
+    {
+        var rule = LegRules.With(LegRules.With(Rule(700), 12), 300);
+        Assert.Equal(new[] { 700, 12, 300 }, rule.Models);
+        Assert.Equal(new[] { 12, 700, 300 }, LegRules.Moved(rule, 12, -1).Models);
+        Assert.Equal(new[] { 700, 300, 12 }, LegRules.Moved(rule, 12, 1).Models);
+        Assert.Equal(new[] { 700, 12, 300 }, LegRules.Moved(rule, 700, -1).Models);
+        Assert.Equal(new[] { 700, 12, 300 }, LegRules.Moved(rule, 300, 1).Models);
+        Assert.Equal(new[] { 700, 12, 300 }, LegRules.Moved(rule, 55, 1).Models);
+        var (back, error) = LegRules.FromJson(LegRules.ToJson(rule));
+        Assert.Null(error);
+        Assert.Equal(new[] { 700, 12, 300 }, back!.Models);
+    }
+
+    [Fact]
+    public void The_order_of_the_leg_gear_is_no_change_to_the_rule()
+    {
+        var rule = LegRules.With(Rule(700), 12);
+        var moved = LegRules.Moved(rule, 12, -1);
+        Assert.True(LegRules.Same(rule, moved));
+        Assert.Empty(LegRules.Changes(rule, moved));
+        Assert.Equal("12, 700", LegRules.Models(moved));
+        Assert.Single(LegRules.Changes(rule, LegRules.With(rule, 300)));
+        // a rule saved by a build that sorted the list
+        Assert.Empty(LegRules.Changes(rule with { Models = new List<int> { 12, 700 } }, rule));
     }
 
     [Fact]

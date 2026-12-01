@@ -352,7 +352,17 @@ listed leg models is drawn; then a second template is ticked in its place, or no
 The rule is in the window (`/helper`), on the "Body by leg gear" page: a switch with what the rule does right now
 under it, a dropdown for the template under other leg gear and one for the template under listed leg gear (the
 templates of the profile in use, or "Nothing"), the listed leg gear as rows that name the item using each model, with
-a cross to take one out, the leg gear drawn now with "Add", and "Remove the rule", which has to be held for a second.
+arrows to move one up or down and a cross to take it out, the leg gear drawn now with "Add" (it goes to the bottom of
+the list), and "Remove the rule", which has to be held for a second. The order of the list is for the eye only: the
+rule treats the listed leg gear alike, and moving a row is no change to the setup.
+
+Templates that come in sets are switched with one pick. A set is told by the ending in brackets of a template's name:
+with "Tall with hips" and "Tall" in the rule, and "Tall with hips (x1.5)" and "Tall (x1.5)" in the same profile, a
+"Template set" dropdown appears above the two template dropdowns and offers "Plain" and "x1.5"; a pick moves both
+templates at once (the one, for a rule with none under listed leg gear), and the rows the rule lets go of are
+unticked as after any other pick. An ending is offered only when the profile holds exactly one template of that name
+for each of the rule's templates, and two different ones; the set in use is always shown. The dropdown reads "Mixed"
+while the rule's two templates differ in their endings.
 A rule made there starts switched off, so that one click cannot change how the character looks; the switch turns it
 on, and off again without losing it (the rows then stay as they are ticked). A dropdown of a rule that is on swaps
 rows: once the rule's own rows are as it wants them, the one it let go of is unticked. Left ticked it would stay in force

@@ -90,8 +90,11 @@ public static class LegRules
         Profile = Spelled(rule.Profile),
         Template = Spelled(rule.Template),
         Listed = Spelled(rule.Listed),
-        Models = rule.Models.Distinct().OrderBy(m => m).ToList(),
+        Models = rule.Models.Distinct().ToList(),
     };
+
+    // the order of the list is for the eye only
+    private static bool SameModels(LegRule a, LegRule b) => a.Models.OrderBy(m => m).SequenceEqual(b.Models.OrderBy(m => m));
 
     public static LegRule Copy(LegRule rule) => Tidy(rule);
 
@@ -110,7 +113,7 @@ public static class LegRules
     {
         if (a is null || b is null) return a is null && b is null;
         var (x, y) = (Tidy(a), Tidy(b));
-        return x.On == y.On && x.Profile == y.Profile && x.Template == y.Template && x.Listed == y.Listed && x.Models.SequenceEqual(y.Models);
+        return x.On == y.On && x.Profile == y.Profile && x.Template == y.Template && x.Listed == y.Listed && SameModels(x, y);
     }
 
     /// <summary>The rule when it is for this profile, else null.</summary>
@@ -156,7 +159,82 @@ public static class LegRules
         return (ids, ids.IndexOf(Spelled(rule.Listed)));
     }
 
+    /// <summary>A template name without its ending in brackets, and that ending: "Tall (x1.5)" is "Tall" and "x1.5".</summary>
+    public static (string Stem, string Tag) Tagged(string name)
+    {
+        var text = name.Trim();
+        if (!text.EndsWith(')')) return (text, "");
+        // the bracket that opens the last group, brackets inside it counted
+        var (open, depth) = (-1, 0);
+        for (var i = text.Length - 1; i >= 0 && open < 0; i--)
+        {
+            if (text[i] == ')') depth++;
+            else if (text[i] == '(' && --depth == 0) open = i;
+        }
+        if (open <= 0) return (text, "");
+        var (stem, tag) = (text[..open].TrimEnd(), text[(open + 1)..^1].Trim());
+        return stem.Length == 0 || tag.Length == 0 ? (text, "") : (stem, tag);
+    }
+
+    private static string? Named(IReadOnlyList<SetupTemplate> rows, string stem, string tag)
+    {
+        var hits = rows.Where(row => Tagged(row.Name) is var (s, t) && string.Equals(s, stem, StringComparison.OrdinalIgnoreCase)
+                                     && string.Equals(t, tag, StringComparison.OrdinalIgnoreCase)).ToList();
+        // two templates of one name leave no way to tell which is meant
+        return hits.Count == 1 ? Spelled(hits[0].Id) : null;
+    }
+
+    // "x1.5" before "x10": by the text before the first number, then by that number
+    private static (string, double, string) Order(string tag)
+    {
+        var start = tag.IndexOfAny("0123456789".ToCharArray());
+        if (start < 0) return (tag, 0, tag);
+        var end = start;
+        while (end < tag.Length && (char.IsAsciiDigit(tag[end]) || (tag[end] == '.' && end + 1 < tag.Length && char.IsAsciiDigit(tag[end + 1])))) end++;
+        return double.TryParse(tag[start..end], System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var number)
+            ? (tag[..start], number, tag) : (tag, 0, tag);
+    }
+
+    /// <summary>The endings in brackets under which the profile holds a template named like each of the rule's, plain
+    /// names first, and the place of the one in use (-1 when the rule's two templates differ in theirs).</summary>
+    public static (List<string> Tags, int Chosen) Sets(IReadOnlyList<SetupTemplate> rows, LegRule rule)
+    {
+        var none = (new List<string>(), -1);
+        if (rows.FirstOrDefault(row => Spelled(row.Id) == Spelled(rule.Template)) is not { } template) return none;
+        var listed = rule.Listed.Length == 0 ? null : rows.FirstOrDefault(row => Spelled(row.Id) == Spelled(rule.Listed));
+        if (rule.Listed.Length > 0 && listed is null) return none;
+        var tag = Tagged(template.Name).Tag;
+        var whole = listed is null || string.Equals(Tagged(listed.Name).Tag, tag, StringComparison.OrdinalIgnoreCase);
+        // the set in use is listed even when a namesake makes it one that could not be picked
+        var tags = rows.Select(row => Tagged(row.Name).Tag).Distinct(StringComparer.OrdinalIgnoreCase)
+            .Where(t => InSet(rows, rule, t) is not null || (whole && string.Equals(t, tag, StringComparison.OrdinalIgnoreCase)))
+            .OrderBy(t => t.Length > 0).ThenBy(Order).ToList();
+        return (tags, whole ? tags.FindIndex(t => string.Equals(t, tag, StringComparison.OrdinalIgnoreCase)) : -1);
+    }
+
+    /// <summary>The rule with its templates traded for the ones named alike under another ending; null when the profile
+    /// lacks one of them.</summary>
+    public static LegRule? InSet(IReadOnlyList<SetupTemplate> rows, LegRule rule, string tag)
+    {
+        if (rows.FirstOrDefault(row => Spelled(row.Id) == Spelled(rule.Template)) is not { } template) return null;
+        if (Named(rows, Tagged(template.Name).Stem, tag) is not { } first) return null;
+        if (rule.Listed.Length == 0) return Tidy(rule with { Template = first });
+        if (rows.FirstOrDefault(row => Spelled(row.Id) == Spelled(rule.Listed)) is not { } listed) return null;
+        if (Named(rows, Tagged(listed.Name).Stem, tag) is not { } second || second == first) return null;
+        return Tidy(rule with { Template = first, Listed = second });
+    }
+
     public static LegRule With(LegRule rule, int model) => Tidy(rule with { Models = rule.Models.Append(model).ToList() });
+
+    /// <summary>The rule with a leg model one place up (-1) or down (+1) in its list.</summary>
+    public static LegRule Moved(LegRule rule, int model, int by)
+    {
+        var models = Tidy(rule).Models;
+        var (from, to) = (models.IndexOf(model), models.IndexOf(model) + by);
+        if (from < 0 || to < 0 || to >= models.Count) return Tidy(rule);
+        (models[from], models[to]) = (models[to], models[from]);
+        return Tidy(rule with { Models = models });
+    }
 
     public static LegRule Without(LegRule rule, int model) => Tidy(rule with { Models = rule.Models.Where(m => m != model).ToList() });
 
@@ -184,7 +262,7 @@ public static class LegRules
             if (saved.Profile != now.Profile) lines.Add("the leg gear rule is for another Customize+ profile");
             if (saved.Template != now.Template) lines.Add("the leg gear rule ticks another template under other leg gear");
             if (saved.Listed != now.Listed) lines.Add("the leg gear rule ticks another template under listed leg gear");
-            if (!saved.Models.SequenceEqual(now.Models)) lines.Add($"the leg gear rule lists leg models {Models(now)}, was {Models(saved)}");
+            if (!SameModels(saved, now)) lines.Add($"the leg gear rule lists leg models {Models(now)}, was {Models(saved)}");
         }
         return lines;
     }

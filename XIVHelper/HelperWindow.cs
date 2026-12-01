@@ -413,6 +413,14 @@ internal sealed class HelperWindow : IDisposable
         {
             string Name(string id) => view.Rows.FirstOrDefault(row => string.Equals(row.Id, id, StringComparison.OrdinalIgnoreCase))?.Name ?? id;
             var fits = LegRules.Fitting(view.Rule, profile);
+            // one set that is not in use is still a pick to offer
+            if (fits is not null && LegRules.Sets(view.Rows, fits) is var (tags, inUse) && (tags.Count > 1 || (tags.Count == 1 && inUse < 0)))
+            {
+                var labels = tags.ConvertAll(tag => tag.Length == 0 ? "Plain" : tag);
+                if (RowCombo("Template set", "Both templates at once: the ones named alike with this ending in brackets.", ref inUse, labels, "Mixed")
+                    && inUse >= 0 && inUse < tags.Count && LegRules.InSet(view.Rows, fits, tags[inUse]) is { } traded)
+                    watch.SetRule(traded);
+            }
             var (ids, chosen) = LegRules.Choices(view.Rows, fits, listed: false);
             var hint = view.Rule is null ? "Pick one to make a rule. It starts switched off."
                 : fits is null ? "The rule is for another profile. Picking one moves it here, switched off."
@@ -430,9 +438,21 @@ internal sealed class HelperWindow : IDisposable
         private static void DrawListed(SetupWatcher watch, SetupWatcher.LegsView view, LegRule rule)
         {
             if (rule.Models.Count == 0) Muted("None yet.");
-            foreach (var model in rule.Models)
-                if (M3Widgets.RowIconButton($"{watch.LegLabel(model)}##legsOut{model}", FontAwesomeIcon.Times, tooltip: "Take it out of the list"))
-                    watch.SetRule(LegRules.Without(rule, model));
+            LegRule? next = null;
+            for (var at = 0; at < rule.Models.Count; at++)
+            {
+                var model = rule.Models[at];
+                var row = M3SettingRow.Begin(watch.LegLabel(model), null, new Vector2(M3Widgets.IconButtonSize * 3f, M3Widgets.IconButtonSize));
+                ImGui.SetCursorScreenPos(row.ControlPosition);
+                if (M3Widgets.IconButton($"##legsUp{model}", FontAwesomeIcon.ArrowUp, "Move up", enabled: at > 0)) next = LegRules.Moved(rule, model, -1);
+                ImGui.SameLine(0f, 0f);
+                if (M3Widgets.IconButton($"##legsDown{model}", FontAwesomeIcon.ArrowDown, "Move down", enabled: at < rule.Models.Count - 1)) next = LegRules.Moved(rule, model, 1);
+                ImGui.SameLine(0f, 0f);
+                if (M3Widgets.IconButton($"##legsOut{model}", FontAwesomeIcon.Times, "Take it out of the list")) next = LegRules.Without(rule, model);
+                M3SettingRow.End(in row);
+            }
+            // one change a frame, applied after the rows are drawn
+            if (next is not null) watch.SetRule(next);
             var addable = view.Legs is { } drawn && !rule.Models.Contains(drawn);
             var why = view.Legs is null ? null : addable ? null : "It is in the list already.";
             if (M3Widgets.RowButton("Drawn now: " + view.LegsLabel, "Add", why, M3ButtonStyle.Tonal, FontAwesomeIcon.Plus, addable) && view.Legs is { } add)
