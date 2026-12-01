@@ -133,6 +133,17 @@ public static class LegRules
         });
     }
 
+    /// <summary>Templates the rule in force names and its replacement in the same profile does not.</summary>
+    public static List<string> Dropped(LegRule? before, LegRule? after)
+    {
+        // off or removed: the rows stay as they are ticked
+        if (before is not { On: true } || after is not { On: true }) return new List<string>();
+        var (was, now) = (Tidy(before), Tidy(after));
+        if (was.Profile != now.Profile) return new List<string>();
+        var kept = Ticks(now, false);
+        return Ticks(was, false).Keys.Where(id => !kept.ContainsKey(id)).ToList();
+    }
+
     /// <summary>What a dropdown offers, as template ids in the profile's order, and the place of the one in use (-1 when
     /// none of them is). The one for listed leg gear leaves out the rule's own template and starts with "", for nothing.</summary>
     public static (List<string> Ids, int Chosen) Choices(IReadOnlyList<SetupTemplate> rows, LegRule? rule, bool listed)
@@ -205,6 +216,14 @@ public static class LegRules
            + (string.IsNullOrWhiteSpace(why) ? "" : $" ({why})");
 
     public static string NotCarriedOut(string why) => $"the leg gear rule is not carried out: {why}";
+
+    public static string NotLetGo(IReadOnlyCollection<(string Name, string Why)> rows)
+        => $"the leg gear rule no longer names {string.Join(" and ", rows.Select(row => $"\"{row.Name}\""))}, but could not untick "
+           + $"{(rows.Count == 1 ? "it" : "them")} ({string.Join("; ", rows.Select(row => row.Why).Distinct())}); untick {(rows.Count == 1 ? "it" : "them")} in Customize+";
+
+    public static string LetGoTrace(string template, string? why, int code) => why is null
+        ? $"legs: template {template} unticked, the rule no longer names it (code {code})"
+        : $"legs: template {template} is still ticked though the rule no longer names it ({why}; code {code})";
 
     /// <summary>Said when no leg gear can be read and the rule's rows are ticked as for neither kind of it.</summary>
     public static string Neither(IEnumerable<(string Name, bool On)> rows)

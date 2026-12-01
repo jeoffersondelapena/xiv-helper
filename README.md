@@ -354,7 +354,10 @@ under it, a dropdown for the template under other leg gear and one for the templ
 templates of the profile in use, or "Nothing"), the listed leg gear as rows that name the item using each model, with
 a cross to take one out, the leg gear drawn now with "Add", and "Remove the rule", which has to be held for a second.
 A rule made there starts switched off, so that one click cannot change how the character looks; the switch turns it
-on, and off again without losing it (the rows then stay as they are ticked). Apart from the removal, a change acts at
+on, and off again without losing it (the rows then stay as they are ticked). A dropdown of a rule that is on swaps
+rows: once the rule's own rows are as it wants them, the one it let go of is unticked. Left ticked it would stay in force
+beside the new one, since Customize+ gives a bone that two ticked templates edit to the one lower in the profile's
+list (`Armature.RebuildBoneTemplateBinding`, read in Customize+ 2.2.1.3). Apart from the removal, a change acts at
 once and asks nothing: it shows in the info bar when a setup is saved, and nowhere when none is. The rule is a file per character in the config folder (`legs-<content id>.json`:
 `On`, `Profile`, `Template`, `Listed`, `Models`), read again when it changes on disk.
 
@@ -367,12 +370,16 @@ With a rule on, the setup indicator checks that the rule works, not that one tem
 - a row that is not as the rule wants it after the switch was asked for is said with the leg model and Customize+'s
   answer (`the leg gear rule did not take ...`); while no leg gear can be read, the rows must still be ticked as for
   one of the two bodies;
+- a row the rule let go of that is still ticked when its rows are read back is said by name with Customize+'s answer
+  (`the leg gear rule no longer names ...`), and unticking it is tried again at every look that carries the rule out;
 - a rule that cannot be carried out (another profile in use, a template no longer in it, the default profile, no
   profile on, Customize+ not loaded) is said so: in the window ("Not carried out right now: ..."), and in the info bar as `Setup
   changed` when something else differs as well and as `Setup ?` when nothing does;
 - the info bar names the ticked rows, as without a rule.
 
-Limits: one rule per character. A rule moved to other templates leaves the former ones as they were last ticked. A
+Limits: one rule per character. A rule that is switched off, removed or moved to another profile leaves its former
+templates as they were last ticked, and so does a template picked while the rule is switched off: switched on again,
+the rule ticks its new row beside the former one, which is then unticked in Customize+ by hand. A
 profile that several of one's own characters use (assigned to each, or Customize+'s profile for "any character you are
 logged in with") is switched all the same, and the others then wear the body the last leg gear left. A switch reaches
 other players a moment after the gear does, since the two travel apart. Two game windows that have the
@@ -384,8 +391,10 @@ frame they came, every call answered with code 0, and Customize+'s own log shows
 within 50 ms of each of the 30; the setup saved before the rule read as changed with the two expected lines and as
 `Setup OK` after a save, and switching the rule off and on in the window was reported and cleared. Model 0 was among
 the leg models read (taken to be an empty slot). With
-the rule a look costs what it did before (mean 1.5 to 2.0 ms). Not seen yet: the leg model under a body piece that
-takes the leg slot, and what a paired player sees at a switch. Every switch asked for goes to the diagnostic log with
+the rule a look costs what it did before (mean 1.5 to 2.0 ms). A paired player saw the body change at a switch
+(2026-12-01). Not seen yet: the leg model under a body piece that takes the leg slot, and the swap of rows after a
+dropdown pick (built later on 2026-12-01; the decision is tested as `Dropped`, the calls have not run in the game). Every switch asked for goes to the diagnostic log with
 Customize+'s answer (`legs: model N drawn (listed), rows set for it (leg gear changed; code 0)`), as do the rule as
-loaded and every change made in the window.
+loaded, every change made in the window and every row let go of (`legs: template <id> unticked, the rule no longer
+names it (code 0)`).
 (2026-12-01)

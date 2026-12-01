@@ -90,6 +90,9 @@ internal sealed class SetupWatcher : IDisposable
     private bool? switchedFor;
     private string? switchError;
     private string? lastSwitchTrace;
+    // templates a change of the rule let go of, still to be unticked
+    private readonly List<Guid> ruleDropped = new();
+    private string? lastLetGoTrace;
     private string? ruleFault;
     private string? ruleTemplateName;
     private string? ruleListedName;
@@ -654,6 +657,8 @@ internal sealed class SetupWatcher : IDisposable
         {
             Follow(DateTime.UtcNow);
             if (character == 0) return;
+            var dropped = ruleDropped.ToList();
+            dropped.AddRange(LegRules.Dropped(rule, next).Select(Guid.Parse));
             var path = RulePath(character);
             if (next is null) File.Delete(path);
             else
@@ -665,6 +670,7 @@ internal sealed class SetupWatcher : IDisposable
             }
             diag?.Invoke(next is null ? "legs: rule removed in the window" : "legs: rule set in the window; " + LegRules.LoadedTrace(next));
             LoadRule(character);
+            if (rule is { On: true }) ruleDropped.AddRange(dropped.Where(id => id != ruleTemplate && id != ruleListed).Distinct());
             // looked at again at once, so the bar follows the click
             lastPoll = DateTime.MinValue;
         }
@@ -718,6 +724,8 @@ internal sealed class SetupWatcher : IDisposable
         legsSwitchedFor = null;
         switchedFor = null;
         switchError = null;
+        ruleDropped.Clear();
+        lastLetGoTrace = null;
         if (id == 0) return;
         var path = RulePath(id);
         try
@@ -841,18 +849,64 @@ internal sealed class SetupWatcher : IDisposable
         {
             switchedFor = listed;
             switchError = null;
-            return (read, null);
+            return LetGo(read, profile);
         }
         switchedFor = null;
         Switch(model, "a row was not as the rule wants it");
-        var (code, list) = templatesOf.InvokeFunc(profile);
-        if (code == 0 && list is not null)
-        {
-            read = Rows(list);
-            Keep(profile, read);
-        }
+        (read, _) = Reread(read, profile);
         var wrong = Wrong(read);
-        return (read, wrong.Count == 0 ? null : LegRules.NotApplied(wrong, model, switchError));
+        return wrong.Count == 0 ? LetGo(read, profile) : (read, LegRules.NotApplied(wrong, model, switchError));
+    }
+
+    private (IReadOnlyList<SetupTemplate> Rows, bool Fresh) Reread(IReadOnlyList<SetupTemplate> read, Guid profile)
+    {
+        var (code, list) = templatesOf.InvokeFunc(profile);
+        if (code != 0 || list is null) return (read, false);
+        var fresh = Rows(list);
+        Keep(profile, fresh);
+        return (fresh, true);
+    }
+
+    // called once the rule's own rows are right, so a body is on throughout
+    private (IReadOnlyList<SetupTemplate> Rows, string? Fault) LetGo(IReadOnlyList<SetupTemplate> read, Guid profile)
+    {
+        static bool Ticked(IReadOnlyList<SetupTemplate> seen, Guid id) => seen.Any(r => r.On && r.Id == id.ToString());
+        // gone from the profile, or unticked by hand since
+        ruleDropped.RemoveAll(id => !Ticked(read, id));
+        if (ruleDropped.Count == 0) return (read, null);
+        var answers = new Dictionary<Guid, (int Code, string? Why)>();
+        foreach (var id in ruleDropped)
+        {
+            try
+            {
+                var code = untickTemplate.InvokeFunc(profile, id);
+                answers[id] = (code, code == 0 ? null : $"Customize+ answered code {code}");
+            }
+            catch (Exception ex)
+            {
+                answers[id] = (-1, Cause(ex));
+            }
+        }
+        var names = ruleDropped.ToDictionary(id => id, id => read.First(r => r.Id == id.ToString()).Name);
+        (read, var fresh) = Reread(read, profile);
+        var stuck = new List<(string Name, string Why)>();
+        var traces = new List<string>();
+        foreach (var id in ruleDropped.ToList())
+        {
+            var (code, why) = answers[id];
+            // judged by the rows read back; without them by the answer, and the row stays pending for the next look
+            if (fresh) why = Ticked(read, id) ? why ?? "Customize+ still lists it as ticked" : null;
+            if (fresh && why is null) ruleDropped.Remove(id);
+            if (why is not null) stuck.Add((names[id], why));
+            traces.Add(LegRules.LetGoTrace(id.ToString(), why, code));
+        }
+        var trace = string.Join(" | ", traces);
+        if (trace != lastLetGoTrace)
+        {
+            lastLetGoTrace = trace;
+            foreach (var line in traces) diag?.Invoke(line);
+        }
+        return (read, stuck.Count == 0 ? null : LegRules.NotLetGo(stuck));
     }
 
     private void Keep(Guid? profile, IReadOnlyList<SetupTemplate> read)

@@ -426,6 +426,52 @@ public class LegRuleTests
     }
 
     [Fact]
+    public void A_template_the_rule_is_moved_off_is_let_go_of()
+    {
+        var third = "44444444-4444-4444-4444-444444444444";
+        Assert.Equal(new[] { Hips }, LegRules.Dropped(Pair(700), LegRules.Picked(Pair(700), Profile, third)));
+        Assert.Equal(new[] { Base }, LegRules.Dropped(Pair(700), Pair(700) with { Listed = third }));
+        Assert.Equal(new[] { Base }, LegRules.Dropped(Pair(700), Rule(700)));
+        Assert.Equal(new[] { Hips, Base }, LegRules.Dropped(Pair(700), Rule(700) with { Template = third }));
+        Assert.Equal(new[] { Hips }, LegRules.Dropped(Pair(700) with { Template = Hips.ToUpperInvariant() }, Pair(700) with { Template = third.ToUpperInvariant() }));
+    }
+
+    [Fact]
+    public void A_rule_that_keeps_its_templates_lets_go_of_none()
+    {
+        Assert.Empty(LegRules.Dropped(Pair(700), Pair(700)));
+        Assert.Empty(LegRules.Dropped(Pair(700), LegRules.With(Pair(700), 12)));
+        Assert.Empty(LegRules.Dropped(Pair(700), LegRules.Picked(Pair(700), Profile, Base)));
+        Assert.Empty(LegRules.Dropped(Rule(700), Pair(700)));
+        Assert.Empty(LegRules.Dropped(Pair(700) with { Profile = Profile.ToUpperInvariant() }, Pair(700)));
+    }
+
+    [Fact]
+    public void Rows_stay_as_they_are_when_the_rule_was_off_or_goes_off()
+    {
+        var third = "44444444-4444-4444-4444-444444444444";
+        var other = "55555555-5555-5555-5555-555555555555";
+        Assert.Empty(LegRules.Dropped(Pair(700), null));
+        Assert.Empty(LegRules.Dropped(null, Pair(700)));
+        Assert.Empty(LegRules.Dropped(Pair(700), Rule(700) with { Template = third, On = false }));
+        Assert.Empty(LegRules.Dropped(Pair(700) with { On = false }, Rule(700) with { Template = third }));
+        Assert.Empty(LegRules.Dropped(Pair(700), LegRules.Picked(Pair(700), other, third)));
+        Assert.Empty(LegRules.Dropped(Pair(700), Pair(700) with { Profile = other, Template = third }));
+    }
+
+    [Fact]
+    public void A_row_that_could_not_be_let_go_of_is_named_with_the_reason()
+    {
+        Assert.Equal("the leg gear rule no longer names \"Tall with hips\", but could not untick it (Customize+ answered code 2); untick it in Customize+",
+            LegRules.NotLetGo(new[] { ("Tall with hips", "Customize+ answered code 2") }));
+        Assert.Equal("the leg gear rule no longer names \"Tall with hips\" and \"Tall\", but could not untick them (Customize+ answered code 2); untick them in Customize+",
+            LegRules.NotLetGo(new[] { ("Tall with hips", "Customize+ answered code 2"), ("Tall", "Customize+ answered code 2") }));
+        Assert.Equal($"legs: template {Hips} unticked, the rule no longer names it (code 0)", LegRules.LetGoTrace(Hips, null, 0));
+        Assert.Equal($"legs: template {Hips} is still ticked though the rule no longer names it (Customize+ answered code 2; code 2)",
+            LegRules.LetGoTrace(Hips, "Customize+ answered code 2", 2));
+    }
+
+    [Fact]
     public void The_dropdowns_offer_the_profiles_templates_in_order()
     {
         var (ids, chosen) = LegRules.Choices(Rows(), Pair(700), listed: false);
