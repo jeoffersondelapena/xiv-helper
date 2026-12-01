@@ -362,7 +362,8 @@ with "Tall with hips" and "Tall" in the rule, and "Tall with hips (x1.5)" and "T
 templates at once (the one, for a rule with none under listed leg gear), and the rows the rule lets go of are
 unticked as after any other pick. An ending is offered only when the profile holds exactly one template of that name
 for each of the rule's templates, and two different ones; the set in use is always shown. The dropdown reads "Mixed"
-while the rule's two templates differ in their endings.
+while the rule's two templates differ in their endings. The set dropdown and the arrows drew as meant in the game on
+2026-12-01 (screenshot); a pick of another set had not been made when this was written.
 A rule made there starts switched off, so that one click cannot change how the character looks; the switch turns it
 on, and off again without losing it (the rows then stay as they are ticked). A dropdown of a rule that is on swaps
 rows: once the rule's own rows are as it wants them, the one it let go of is unticked. Left ticked it would stay in force
