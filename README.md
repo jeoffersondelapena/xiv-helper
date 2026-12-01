@@ -32,8 +32,9 @@ plugins share (`RebornMaterial.dll` beside the plugin, LGPL-3.0-or-later, see `T
 GatherBuddy Reborn draws it. The sidebar is the library's shell (`M3ShellWindow`, as in GatherBuddy Reborn), which
 draws it with the same navigation component (`M3Navigation`) as Rotation Solver Reborn's own sidebar. Until 2026-12-01 it was a plain window that sized itself, with radio buttons and loose
 paragraphs. If the library cannot be loaded, the rest of the plugin is meant to run without the window, with `/helper`
-and an attention note saying so (not tried). The first build on the library, one scrolling column of cards, ran in the
-game on 2026-12-01 and drew as meant; the sidebar had not run when this was written.
+and an attention note saying so (not tried). The window ran in the game on 2026-12-01, first as
+one scrolling column of cards and then with the sidebar, and drew as meant on all three pages (screenshots); the
+dropdown lists, the hold button and the questions were not tried in that run.
 
 ## The RSR hotbar button
 
