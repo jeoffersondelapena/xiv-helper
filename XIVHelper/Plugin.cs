@@ -160,7 +160,7 @@ public sealed class Plugin : IDalamudPlugin
 
     // not inlined: a missing library file then fails inside the caller's try
     [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
-    private HelperWindow MakeWindow() => new(pluginInterface, rsrButton, setup, log, diag is null ? null : diag.Write);
+    private HelperWindow MakeWindow() => new(pluginInterface, rsrButton, setup, log, diag is null ? null : diag.Write, commands.ProcessCommand);
 
     public void Dispose()
     {

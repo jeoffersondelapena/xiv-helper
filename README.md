@@ -353,7 +353,8 @@ The rule is in the window (`/helper`), on the "Body by leg gear" page: a switch 
 under it, a dropdown for the template under other leg gear and one for the template under listed leg gear (the
 templates of the profile in use, or "Nothing"), the listed leg gear as rows that name the item using each model, with
 arrows to move one up or down and a cross to take it out, the leg gear drawn now with "Add" (it goes to the bottom of
-the list), and "Remove the rule", which has to be held for a second. The order of the list is for the eye only: the
+the list), "Open" beside "Customize+", which sends Customize+'s own `/customize` command (its window shows, or hides
+when it is shown), and "Remove the rule", which has to be held for a second. The order of the list is for the eye only: the
 rule treats the listed leg gear alike, and moving a row is no change to the setup.
 
 Templates that come in sets are switched with one pick. A set is told by the ending in brackets of a template's name:

@@ -30,7 +30,9 @@ internal sealed class HelperWindow : IDisposable
     private readonly IPluginLog log;
     private bool frameFailed;
 
-    public HelperWindow(IDalamudPluginInterface pluginInterface, RsrButton? rsrButton, SetupWatcher? setup, IPluginLog log, Action<string>? diag)
+    /// <param name="run">Sends a chat command; false when no plugin took it.</param>
+    public HelperWindow(IDalamudPluginInterface pluginInterface, RsrButton? rsrButton, SetupWatcher? setup, IPluginLog log, Action<string>? diag,
+                        Func<string, bool>? run = null)
     {
         this.rsrButton = rsrButton;
         this.log = log;
@@ -42,7 +44,12 @@ internal sealed class HelperWindow : IDisposable
             M3Brand.Name = Product;
             M3Brand.FallbackIcon = FontAwesomeIcon.LifeRing;
             asking = new Asking(setup, log, diag);
-            main = new Main(rsrButton, setup, asking);
+            main = new Main(rsrButton, setup, asking, command =>
+            {
+                var taken = run?.Invoke(command) ?? false;
+                diag?.Invoke($"window: {command} sent ({(taken ? "taken" : "no plugin took it")})");
+                return taken;
+            });
             asking.Answered = main.Say;
             // folded or on another page, the card the question belongs to is out of sight
             asking.MainOpen = () => main.IsOpen && !main.IsMinimized && main.OnSetup;
@@ -148,18 +155,20 @@ internal sealed class HelperWindow : IDisposable
         private readonly RsrButton? rsrButton;
         private readonly SetupWatcher? setup;
         private readonly Asking asking;
+        private readonly Func<string, bool> run;
         private ulong saidFor;
         private SetupWatcher.Outcome? said;
         private SetupSnapshot? factsOf;
         private List<SetupFact> facts = new();
 
         // a new id: the window that sized itself left a size behind under the old one
-        public Main(RsrButton? rsrButton, SetupWatcher? setup, Asking asking)
+        public Main(RsrButton? rsrButton, SetupWatcher? setup, Asking asking, Func<string, bool> run)
             : base($"{Product}###XIVHelperWindow", "xivhelper", Product, Product, FirstSize, Limits)
         {
             this.rsrButton = rsrButton;
             this.setup = setup;
             this.asking = asking;
+            this.run = run;
             BlocksGameInput = false;
             Plain(this);
             AddPage(new M3Page("button", "Rotation button", FontAwesomeIcon.Crosshairs, "Combat",
@@ -378,7 +387,7 @@ internal sealed class HelperWindow : IDisposable
                 DrawListed(setup, view, listed);
         }
 
-        private static void DrawRule(SetupWatcher watch, SetupWatcher.LegsView view)
+        private void DrawRule(SetupWatcher watch, SetupWatcher.LegsView view)
         {
             if (view.RuleError is { } broken) Note("##legsBroken", broken, M3Severity.Warning, FontAwesomeIcon.ExclamationTriangle);
             if (view.Rule is { } rule)
@@ -399,6 +408,10 @@ internal sealed class HelperWindow : IDisposable
             if (view.Rows.Count == 0 || view.Profile is not { } profile)
                 Muted("Customize+ lists no templates of a profile of this character's own, so there is none to pick.");
             else DrawTemplates(watch, view, profile);
+            // its own command: with no argument it shows the window, or hides it when shown
+            if (M3Widgets.RowButton("Customize+", "Open", "Its window, where templates and profiles are made and changed.", M3ButtonStyle.Tonal, FontAwesomeIcon.ExternalLinkAlt)
+                && !run("/customize"))
+                M3Snackbar.Show("Customize+ did not take the command: it is not loaded.", severity: M3Severity.Warning);
             if (view.Rule is not null)
             {
                 M3Widgets.Divider();
