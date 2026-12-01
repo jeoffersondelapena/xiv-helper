@@ -392,8 +392,9 @@ within 50 ms of each of the 30; the setup saved before the rule read as changed 
 `Setup OK` after a save, and switching the rule off and on in the window was reported and cleared. Model 0 was among
 the leg models read (taken to be an empty slot). With
 the rule a look costs what it did before (mean 1.5 to 2.0 ms). A paired player saw the body change at a switch
-(2026-12-01). Not seen yet: the leg model under a body piece that takes the leg slot, and the swap of rows after a
-dropdown pick (built later on 2026-12-01; the decision is tested as `Dropped`, the calls have not run in the game). Every switch asked for goes to the diagnostic log with
+(2026-12-01). The swap of rows after a dropdown pick ran in the game that evening: over 31 changes of the
+rule in the window, 22 rows were let go of, each unticked with code 0 and none left ticked. Not seen yet: the leg
+model under a body piece that takes the leg slot, and a row that could not be let go of. Every switch asked for goes to the diagnostic log with
 Customize+'s answer (`legs: model N drawn (listed), rows set for it (leg gear changed; code 0)`), as do the rule as
 loaded, every change made in the window and every row let go of (`legs: template <id> unticked, the rule no longer
 names it (code 0)`).
