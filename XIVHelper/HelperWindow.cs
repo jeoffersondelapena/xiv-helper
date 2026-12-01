@@ -281,6 +281,7 @@ internal sealed class HelperWindow : IDisposable
                 if (view.Template is not null && view.Verdict != SetupVerdict.Hidden && view.SavedError is null)
                     M3Widgets.RowValue("Customize+ template in use", view.Template, view.Profile is null ? null : $"In the profile \"{view.Profile}\".");
             }
+            DrawOthers();
             using (M3Card.Begin("##setupSaved", "Saved setup", FontAwesomeIcon.Save))
             {
                 if (view.Saved is { } saved) DrawSaved(saved);
@@ -292,6 +293,20 @@ internal sealed class HelperWindow : IDisposable
                 var showName = view.ShowName;
                 if (M3Widgets.RowSwitch("Name the template in the info bar", ref showName, "Adds the Customize+ template in use to the setup entry.")) setup.SetShowName(showName);
             }
+        }
+
+        // each plugin's own command: with no argument it shows the window, or hides it when shown
+        private void DrawOthers()
+        {
+            using var card = M3Card.Begin("##others", "Other plugins", FontAwesomeIcon.PuzzlePiece);
+            Open("Customize+", "/customize", "Templates and profiles. A second press hides its window.");
+            Open("Penumbra", "/penumbra", "Mods and collections. A second press hides its window.");
+        }
+
+        private void Open(string plugin, string command, string about)
+        {
+            if (M3Widgets.RowButton(plugin, "Open", about, M3ButtonStyle.Tonal, FontAwesomeIcon.ExternalLinkAlt) && !run(command))
+                M3Snackbar.Show($"{plugin} did not take the command: it is not loaded.", severity: M3Severity.Warning);
         }
 
         private void DrawSave(SetupWatcher watch, SetupWatcher.View view)
@@ -382,12 +397,13 @@ internal sealed class HelperWindow : IDisposable
             }
             using (M3Card.Begin("##legsRule", "Rule", FontAwesomeIcon.ExchangeAlt))
                 DrawRule(setup, view);
+            DrawOthers();
             if (view.Rule is not { } listed) return;
             using (M3Card.Begin("##legsListed", "Listed leg gear", FontAwesomeIcon.ListUl))
                 DrawListed(setup, view, listed);
         }
 
-        private void DrawRule(SetupWatcher watch, SetupWatcher.LegsView view)
+        private static void DrawRule(SetupWatcher watch, SetupWatcher.LegsView view)
         {
             if (view.RuleError is { } broken) Note("##legsBroken", broken, M3Severity.Warning, FontAwesomeIcon.ExclamationTriangle);
             if (view.Rule is { } rule)
@@ -408,10 +424,6 @@ internal sealed class HelperWindow : IDisposable
             if (view.Rows.Count == 0 || view.Profile is not { } profile)
                 Muted("Customize+ lists no templates of a profile of this character's own, so there is none to pick.");
             else DrawTemplates(watch, view, profile);
-            // its own command: with no argument it shows the window, or hides it when shown
-            if (M3Widgets.RowButton("Customize+", "Open", "Its window, where templates and profiles are made and changed.", M3ButtonStyle.Tonal, FontAwesomeIcon.ExternalLinkAlt)
-                && !run("/customize"))
-                M3Snackbar.Show("Customize+ did not take the command: it is not loaded.", severity: M3Severity.Warning);
             if (view.Rule is not null)
             {
                 M3Widgets.Divider();
