@@ -425,8 +425,11 @@ off changes only which templates the rule names: the ones it named before stay a
 switched on, and are unticked in Customize+. Until 2026-12-02 the sets were a dropdown, which took
 two presses and a move of the pointer for every change; that one drew as meant in the game on 2026-12-01 and its picks
 ran on 2026-12-02. The chips, the arrows and the way back ran in the game on 2026-12-02 (over 120 changes, every
-template let go of unticked); how the row draws, and a rule that names one template for both, had not been seen in the
-game when this was written.
+template let go of unticked). A rule that names one template for both ran in the game the same afternoon (read from
+the diagnostic log): ten such rules were set in the window without a fault line, a change to listed leg gear under one
+of them made no call, a pick of the second slot's template in the first dropdown gave that template for both instead
+of a trade, and the chips came back once the second dropdown held the first one's partner. How the row draws had not
+been seen when this was written.
 A rule made there starts switched off, so that one click cannot change how the character looks; the switch turns it
 on, and off again without losing it (the rows then stay as they are ticked). A dropdown of a rule that is on swaps
 rows: once the rule's own rows are as it wants them, the one it let go of is unticked. Left ticked it would stay in force
