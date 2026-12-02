@@ -16,7 +16,7 @@ public sealed record LegRule
     /// <summary>The two templates in use before the last change of templates, for the way back; empty when none.</summary>
     public string BeforeTemplate { get; init; } = "";
     public string BeforeListed { get; init; } = "";
-    /// <summary>While a template without edits is in use: the templates before it whose names tell the sets apart.</summary>
+    /// <summary>While the templates in use lead to no set by their names: the last ones whose names did.</summary>
     public string FamilyTemplate { get; init; } = "";
     public string FamilyListed { get; init; } = "";
 }
@@ -154,7 +154,7 @@ public static class LegRules
 
     /// <summary>The rule after a template of <paramref name="profile"/> is picked for other leg gear. A rule made this
     /// way, or moved here from another profile, starts switched off, so that one click cannot change how the character
-    /// looks; its leg models are kept. Picking the template for listed leg gear trades the two.</summary>
+    /// looks; its leg models are kept, and so is its template for listed leg gear.</summary>
     public static LegRule Picked(LegRule? rule, string profile, string template)
     {
         var fits = Fitting(rule, profile);
@@ -163,7 +163,7 @@ public static class LegRules
             On = fits?.On ?? false,
             Profile = profile,
             Template = template,
-            Listed = fits is null ? "" : Spelled(fits.Listed) == Spelled(template) ? fits.Template : fits.Listed,
+            Listed = fits?.Listed ?? "",
             Models = rule?.Models.ToList() ?? new List<int>(),
         });
     }
@@ -275,6 +275,15 @@ public static class LegRules
     private static HashSet<string> Bare(IReadOnlyList<SetupTemplate> rows) =>
         rows.All(Unedited) ? new HashSet<string>() : rows.Where(Unedited).Select(row => Spelled(row.Id)).ToHashSet();
 
+    // whether the names of the rule's own templates lead to its sets, which those of a template without edits never do
+    private static bool Tells(IReadOnlyList<SetupTemplate> rows, HashSet<string> bare, LegRule tidy)
+    {
+        if (bare.Contains(tidy.Template)) return false;
+        var (tags, chosen) = Sets(rows, tidy);
+        // a set of its own, or endings that differ and still pair up under more than one
+        return chosen >= 0 || tags.Count > 1;
+    }
+
     /// <summary>The rule about to be stored, with the templates it replaces kept for the way back and for the sets.</summary>
     public static LegRule Remembering(LegRule? before, LegRule next, IReadOnlyList<SetupTemplate> rows)
     {
@@ -288,10 +297,10 @@ public static class LegRules
         var held = kept with { FamilyTemplate = before.FamilyTemplate, FamilyListed = before.FamilyListed };
         // rows without the rule's template judge nothing
         if (Row(rows, Spelled(next.Template)) is null) return Tidy(held);
-        if (!bare.Contains(Spelled(next.Template))) return Tidy(kept);
-        return Tidy(Row(rows, Spelled(before.Template)) is null || bare.Contains(Spelled(before.Template))
-            ? held
-            : kept with { FamilyTemplate = before.Template, FamilyListed = before.Listed });
+        var (was, now) = (Tidy(before), Tidy(next));
+        // names that lead to the sets need no memory of others
+        if (Tells(rows, bare, now)) return Tidy(kept);
+        return Tidy(Tells(rows, bare, was) ? kept with { FamilyTemplate = was.Template, FamilyListed = was.Listed } : held);
     }
 
     private static LegRule? Swapped(IReadOnlyList<SetupTemplate> rows, LegRule tidy, string template, string listed)
@@ -324,8 +333,9 @@ public static class LegRules
         var sets = new List<LegSet>();
         if (Row(rows, tidy.Template) is null || (tidy.Listed.Length > 0 && Row(rows, tidy.Listed) is null)) return (sets, -1);
         var bare = Bare(rows);
-        // a template without edits tells no set by its name: the last templates that did stand in
-        var named = bare.Contains(tidy.Template) ? Swapped(rows, tidy, tidy.FamilyTemplate, tidy.FamilyListed) : tidy;
+        // templates whose names lead to no set leave the sets to the last ones whose names did, while those still do
+        var family = Tells(rows, bare, tidy) ? null : Swapped(rows, tidy, tidy.FamilyTemplate, tidy.FamilyListed);
+        var named = family is not null && Tells(rows, bare, family) ? family : bare.Contains(tidy.Template) ? null : tidy;
         if (named is not null)
             foreach (var tag in Sets(rows, named).Tags)
                 if ((InSet(rows, named, tag) ?? (SameTemplates(named, tidy) ? tidy : null)) is { } traded)

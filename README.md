@@ -384,7 +384,10 @@ under it, a dropdown for the template under other leg gear and one for the templ
 templates of the profile in use, the one picked above among them, or "Nothing"), the listed leg gear as rows that name the item using each model, with
 arrows to move one up or down and a cross to take it out, the leg gear drawn now with "Add" (it goes to the bottom of
 the list), and "Remove the rule", which has to be held for a second. The order of the list is for the eye only: the
-rule treats the listed leg gear alike, and moving a row is no change to the setup.
+rule treats the listed leg gear alike, and moving a row is no change to the setup. Each dropdown changes its own slot
+and leaves the other as it is. Until 2026-12-02 the first one traded the two templates when it picked the one of the
+second, because a rule could not name one template for both; once it could, the trade read as a swap nobody asked for
+(the user, minutes after the change: "it swapped the values").
 
 Templates that come in sets are switched with one press. A set is told by the ending in brackets of a template's name:
 with "Tall with hips" and "Tall" in the rule, and "Tall with hips (x1.5)" and "Tall (x1.5)" in the same profile, a
@@ -403,14 +406,20 @@ it) and goes on switching as written until its chip is pressed, which rewrites i
 does the way back to it. To a saved setup the two forms are two rules, so a setup saved under the old form reads as
 changed until it is saved again. A set whose template has no edits and has nothing beside it is offered the same way,
 and a move between the two forms of one body keeps what was remembered. Two such templates of one name are not
-offered, and none is while no template of the profile has an edit. While one is the rule's template its name tells no
-set, so the sets shown are those of the last templates whose names did, and the row of chips stays as it was. Two
+offered, and none is while no template of the profile has an edit. While the rule's templates lead to no set by their
+names (a template without edits; two templates of one name; two that are no set and whose names pair up under one
+ending at most), the sets shown are those of the last templates whose names did, as long as those still do: the row of
+chips stays as it was, with none filled unless a template without edits is the one in use, and a press on a set puts
+its pair back. Two templates that pair up under several endings count as a set family of their own, also when they
+were not meant as one. Until 2026-12-02 that held only for a template without edits, and two dropdown picks could
+leave the row with nothing but that template's chip. A rule file left in such a state by an earlier build has no such
+memory and shows that one chip until a pair is picked in the dropdowns. Two
 arrows in the row step one choice down or up the list (not from templates that are none of the choices), and "Back to
 ..." trades the templates for the ones in use before the last change, so the same spot pressed again goes back and
 forth between two choices; the button keeps one width for a given list, so in a row wide enough for it the arrows do
 not move. The rule's file keeps both memories (`BeforeTemplate`, `BeforeListed`: the templates before the last change;
-`FamilyTemplate`, `FamilyListed`: the last templates whose names told the sets, while a template without edits is in
-use). They are hints: text that is no template id is dropped when the file is read, and they are no part of what a
+`FamilyTemplate`, `FamilyListed`: the last templates whose names told the sets, while the ones in use tell
+none). They are hints: text that is no template id is dropped when the file is read, and they are no part of what a
 saved setup compares, though a saved setup's copy of the rule carries them. A press made while the rule is switched
 off changes only which templates the rule names: the ones it named before stay as they are ticked, also once it is
 switched on, and are unticked in Customize+. Until 2026-12-02 the sets were a dropdown, which took

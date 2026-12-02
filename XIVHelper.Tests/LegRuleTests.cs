@@ -473,14 +473,19 @@ public class LegRuleTests
     }
 
     [Fact]
-    public void Picking_the_template_for_listed_gear_trades_the_two()
+    public void A_pick_in_the_first_dropdown_changes_that_slot_only_also_when_it_picks_the_template_of_the_second()
     {
-        var traded = LegRules.Picked(Pair(700), Profile, Base);
-        Assert.Equal((Base, Hips), (traded.Template, traded.Listed));
-        Assert.Null(LegRules.Fault(traded));
+        var picked = LegRules.Picked(Pair(700), Profile, Base);
+        Assert.Equal((Base, Base), (picked.Template, picked.Listed));
+        Assert.Null(LegRules.Fault(picked));
+        Assert.True(LegRules.OneTemplate(picked));
+        Assert.Equal(new[] { Hips }, LegRules.Dropped(Pair(700), picked));
         // ids are told apart by value, not by spelling
         var upper = LegRules.Picked(Pair(700), Profile.ToUpperInvariant(), Base.ToUpperInvariant());
-        Assert.Equal((Base, Hips), (upper.Template, upper.Listed));
+        Assert.Equal((Base, Base), (upper.Template, upper.Listed));
+        var other = LegRules.Picked(Pair(700), Profile, Strong);
+        Assert.Equal((Strong, Base), (other.Template, other.Listed));
+        Assert.Equal((Strong, ""), (LegRules.Picked(Rule(700), Profile, Strong).Template, LegRules.Picked(Rule(700), Profile, Strong).Listed));
     }
 
     [Fact]
@@ -513,7 +518,6 @@ public class LegRuleTests
     {
         Assert.Empty(LegRules.Dropped(Pair(700), Pair(700)));
         Assert.Empty(LegRules.Dropped(Pair(700), LegRules.With(Pair(700), 12)));
-        Assert.Empty(LegRules.Dropped(Pair(700), LegRules.Picked(Pair(700), Profile, Base)));
         Assert.Empty(LegRules.Dropped(Rule(700), Pair(700)));
         Assert.Empty(LegRules.Dropped(Pair(700) with { Profile = Profile.ToUpperInvariant() }, Pair(700)));
     }
@@ -880,6 +884,133 @@ public class LegRuleTests
         // with edits, nothing beside the template is another body than the template for both
         var edited = LegRules.Back(rows, Rule(700) with { Template = Strong, Listed = Strong, BeforeTemplate = Strong, BeforeListed = "" })!;
         Assert.Equal((Strong, ""), (edited.Template, edited.Listed));
+    }
+
+    [Fact]
+    public void Templates_whose_names_lead_to_no_set_keep_the_sets_of_the_last_ones_whose_names_did()
+    {
+        var rows = WithLone();
+        var labels = new[] { "Unchanged", "Plain", "x1.5", "x10" };
+        // both slots hold a template of one name, so no ending gives two different ones
+        var same = LegRules.Remembering(StrongPair, StrongPair with { Listed = Hips }, rows);
+        Assert.Equal((Strong, StrongListed), (same.FamilyTemplate, same.FamilyListed));
+        var (sets, chosen) = LegRules.SetList(rows, same);
+        Assert.Equal(labels, sets.ConvertAll(set => set.Label));
+        Assert.Equal(-1, chosen);
+        Assert.Equal((Strong, StrongListed), (sets[2].Rule.Template, sets[2].Rule.Listed));
+        // from one such choice to another, and to the template without edits, the memory stays
+        var other = LegRules.Remembering(same, same with { Template = Hips, Listed = Strong }, rows);
+        Assert.Equal((Strong, StrongListed), (other.FamilyTemplate, other.FamilyListed));
+        Assert.Equal(labels, Labels(rows, other));
+        var bare = LegRules.Remembering(other, sets[0].Rule, rows);
+        Assert.Equal((Lone, Lone, Strong, StrongListed), (bare.Template, bare.Listed, bare.FamilyTemplate, bare.FamilyListed));
+        Assert.Equal(labels, Labels(rows, bare));
+        // a pair whose names lead to the sets again needs no memory
+        var pair = LegRules.Remembering(bare, LegRules.SetList(rows, bare).Sets[2].Rule, rows);
+        Assert.Equal((Strong, StrongListed, "", ""), (pair.Template, pair.Listed, pair.FamilyTemplate, pair.FamilyListed));
+        Assert.Equal(2, LegRules.SetList(rows, pair).Chosen);
+    }
+
+    [Fact]
+    public void A_template_of_another_name_in_the_second_slot_keeps_the_sets_too_and_a_set_press_puts_the_pair_back()
+    {
+        var rows = WithLone();
+        var odd = LegRules.Remembering(StrongPair, StrongPair with { Listed = Lone }, rows);
+        Assert.Equal((Strong, StrongListed), (odd.FamilyTemplate, odd.FamilyListed));
+        var (sets, chosen) = LegRules.SetList(rows, odd);
+        Assert.Equal(new[] { "Unchanged", "Plain", "x1.5", "x10" }, sets.ConvertAll(set => set.Label));
+        Assert.Equal(-1, chosen);
+        var plain = LegRules.Remembering(odd, sets[1].Rule, rows);
+        Assert.Equal((Hips, Base), (plain.Template, plain.Listed));
+        Assert.Equal(1, LegRules.SetList(rows, plain).Chosen);
+    }
+
+    [Fact]
+    public void Without_a_memory_that_still_leads_to_sets_such_templates_offer_only_the_template_without_edits()
+    {
+        var same = StrongPair with { Listed = Hips };
+        Assert.Equal(new[] { "Unchanged" }, Labels(WithLone(), same));
+        Assert.Equal(new[] { "Unchanged" }, Labels(WithLone(), same with { FamilyTemplate = Gone, FamilyListed = StrongListed }));
+        // the remembered templates are still there, but renamed so that their names lead nowhere
+        var renamed = WithLone().Select(row => row.Id == StrongListed ? Row(StrongListed, "Tall with hips (x3)") : row).ToList();
+        Assert.Equal(new[] { "Unchanged" }, Labels(renamed, same with { FamilyTemplate = Strong, FamilyListed = StrongListed }));
+        // such a memory does not hide what the rule's own names still give
+        var odd = StrongPair with { Listed = Lone, FamilyTemplate = Strong, FamilyListed = StrongListed };
+        Assert.Equal(new[] { "Plain" }, Labels(renamed, odd));
+    }
+
+    [Fact]
+    public void A_rule_whose_own_names_lead_to_sets_ignores_a_family_written_into_its_file()
+    {
+        var single = Rule(700) with { Template = Strong, FamilyTemplate = Hips, FamilyListed = Base };
+        Assert.Equal(new[] { "Unchanged", "Plain", "x1.5", "x2", "x10" }, Labels(WithLone(), single));
+        Assert.Equal(2, LegRules.SetList(WithLone(), single).Chosen);
+    }
+
+    // one set only: the plain pair, a template without edits, and a second pair with no other ending either
+    private static List<SetupTemplate> OneSet() => new()
+    {
+        Row(Base, "Tall"), Row(Hips, "Tall with hips"), Empty(Lone, "Unchanged"), Row(Strong, "Short with hips"), Row(StrongListed, "Short"),
+    };
+
+    [Fact]
+    public void A_profile_with_one_set_keeps_its_chip_beside_the_template_without_edits()
+    {
+        var rows = OneSet();
+        Assert.Equal(new[] { "Unchanged", "Plain" }, Labels(rows, Pair(700)));
+        Assert.Equal(1, LegRules.SetList(rows, Pair(700)).Chosen);
+        var bare = LegRules.Remembering(Pair(700), LegRules.SetList(rows, Pair(700)).Sets[0].Rule, rows);
+        Assert.Equal((Hips, Base), (bare.FamilyTemplate, bare.FamilyListed));
+        Assert.Equal(new[] { "Unchanged", "Plain" }, Labels(rows, bare));
+        Assert.Equal(0, LegRules.SetList(rows, bare).Chosen);
+        Assert.Equal("Plain", LegRules.BackLabel(rows, bare));
+    }
+
+    [Fact]
+    public void A_pair_that_is_a_set_of_its_own_shows_its_own_chip_and_not_those_of_an_earlier_family()
+    {
+        var rows = OneSet().Concat(new[] { Row("66666666-6666-6666-6666-666666666666", "Tall with hips (x10)"), Row("77777777-7777-7777-7777-777777777777", "Tall (x10)") }).ToList();
+        Assert.Equal(new[] { "Unchanged", "Plain", "x10" }, Labels(rows, Pair(700)));
+        // both slots moved to the other pair one after the other, as the two dropdowns do
+        var half = LegRules.Remembering(Pair(700), LegRules.Picked(Pair(700), Profile, Strong), rows);
+        var whole = LegRules.Remembering(half, half with { Listed = StrongListed }, rows);
+        Assert.Equal(("", ""), (whole.FamilyTemplate, whole.FamilyListed));
+        var (sets, chosen) = LegRules.SetList(rows, whole);
+        Assert.Equal(new[] { "Unchanged", "Plain" }, sets.ConvertAll(set => set.Label));
+        Assert.Equal(1, chosen);
+        Assert.Equal((Strong, StrongListed), (sets[1].Rule.Template, sets[1].Rule.Listed));
+        // one template with nothing beside it and no other ending is a set of its own too
+        var single = LegRules.Remembering(Pair(700), Rule(700) with { Template = Strong }, rows);
+        Assert.Equal(("", ""), (single.FamilyTemplate, single.FamilyListed));
+        Assert.Equal(1, LegRules.SetList(rows, single).Chosen);
+    }
+
+    [Fact]
+    public void The_two_picks_that_once_left_no_chips_now_keep_them_at_every_step()
+    {
+        var rows = WithLone();
+        var labels = new[] { "Unchanged", "Plain", "x1.5", "x10" };
+        // the first dropdown takes the template of the second: one template for both, no trade
+        var both = LegRules.Remembering(Pair(700), LegRules.Picked(Pair(700), Profile, Base), rows);
+        Assert.Equal((Base, Base), (both.Template, both.Listed));
+        var (one, at) = LegRules.SetList(rows, both);
+        Assert.Equal(labels, one.ConvertAll(set => set.Label));
+        Assert.Equal(1, at);
+        Assert.All(one.Skip(1), set => Assert.Equal(set.Rule.Template, set.Rule.Listed));
+        // then the first dropdown takes the other template under another ending
+        var mixed = LegRules.Remembering(both, LegRules.Picked(both, Profile, Strong), rows);
+        Assert.Equal((Strong, Base), (mixed.Template, mixed.Listed));
+        var (pairs, none) = LegRules.SetList(rows, mixed);
+        Assert.Equal(labels, pairs.ConvertAll(set => set.Label));
+        Assert.Equal(-1, none);
+        Assert.Equal((Strong, StrongListed), (pairs[2].Rule.Template, pairs[2].Rule.Listed));
+        // and the second dropdown takes a template named like the first
+        var same = LegRules.Remembering(mixed, mixed with { Listed = Hips }, rows);
+        Assert.Equal((Strong, Base), (same.FamilyTemplate, same.FamilyListed));
+        var (kept, still) = LegRules.SetList(rows, same);
+        Assert.Equal(labels, kept.ConvertAll(set => set.Label));
+        Assert.Equal(-1, still);
+        Assert.Equal((Hips, Base), (kept[1].Rule.Template, kept[1].Rule.Listed));
     }
 
     [Fact]
