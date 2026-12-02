@@ -382,21 +382,36 @@ arrows to move one up or down and a cross to take it out, the leg gear drawn now
 the list), and "Remove the rule", which has to be held for a second. The order of the list is for the eye only: the
 rule treats the listed leg gear alike, and moving a row is no change to the setup.
 
-Templates that come in sets are switched with one pick. A set is told by the ending in brackets of a template's name:
+Templates that come in sets are switched with one press. A set is told by the ending in brackets of a template's name:
 with "Tall with hips" and "Tall" in the rule, and "Tall with hips (x1.5)" and "Tall (x1.5)" in the same profile, a
-"Template set" dropdown appears above the two template dropdowns and offers "Plain" and "x1.5"; a pick moves both
-templates at once (the one, for a rule with none under listed leg gear), and the rows the rule lets go of are
-unticked as after any other pick. An ending is offered only when the profile holds exactly one template of that name
-for each of the rule's templates, and two different ones; the set in use is always shown. The dropdown reads "Mixed"
-while the rule's two templates differ in their endings. The set dropdown and the arrows drew as meant in the game on
-2026-12-01 (screenshot); a pick of another set had not been made when this was written.
+"Template set" row appears above the two template dropdowns, with one chip for each choice ("Plain", "x1.5") and the
+one in use filled; a press moves both templates at once (the one, for a rule with none under listed leg gear), and the
+rows the rule lets go of are unticked as after any other pick. An ending is offered only when the profile holds exactly
+one template of that name for each of the rule's templates, and two different ones; no chip is filled while the rule's
+templates are none of the choices. A template without any edit (by Customize+'s own test for a bone it applies) that is
+no member of a set is a choice by itself, before the sets, under its own name: it is ticked under other leg gear and
+nothing under listed leg gear, which shows the body as the game makes it. Two such templates of one name are not
+offered, and none is while no template of the profile has an edit. While one is the rule's template its name tells no
+set, so the sets shown are those of the last templates whose names did, and the row of chips stays as it was. Two
+arrows in the row step one choice down or up the list (not from templates that are none of the choices), and "Back to
+..." trades the templates for the ones in use before the last change, so the same spot pressed again goes back and
+forth between two choices; the button keeps one width for a given list, so in a row wide enough for it the arrows do
+not move. The rule's file keeps both memories (`BeforeTemplate`, `BeforeListed`: the templates before the last change;
+`FamilyTemplate`, `FamilyListed`: the last templates whose names told the sets, while a template without edits is in
+use). They are hints: text that is no template id is dropped when the file is read, and they are no part of what a
+saved setup compares, though a saved setup's copy of the rule carries them. A press made while the rule is switched
+off changes only which templates the rule names: the ones it named before stay as they are ticked, also once it is
+switched on, and are unticked in Customize+. Until 2026-12-02 the sets were a dropdown, which took
+two presses and a move of the pointer for every change; that one drew as meant in the game on 2026-12-01 and its picks
+ran on 2026-12-02. The chips, the arrows and the way back had not been seen in the game when this was written.
 A rule made there starts switched off, so that one click cannot change how the character looks; the switch turns it
 on, and off again without losing it (the rows then stay as they are ticked). A dropdown of a rule that is on swaps
 rows: once the rule's own rows are as it wants them, the one it let go of is unticked. Left ticked it would stay in force
 beside the new one, since Customize+ gives a bone that two ticked templates edit to the one lower in the profile's
 list (`Armature.RebuildBoneTemplateBinding`, read in Customize+ 2.2.1.3). Apart from the removal, a change acts at
 once and asks nothing: it shows in the info bar when a setup is saved, and nowhere when none is. The rule is a file per character in the config folder (`legs-<content id>.json`:
-`On`, `Profile`, `Template`, `Listed`, `Models`), read again when it changes on disk.
+`On`, `Profile`, `Template`, `Listed`, `Models`, and the four memory fields of the template sets), read again when it
+changes on disk.
 
 With a rule on, the setup indicator checks that the rule works, not that one template is in use:
 

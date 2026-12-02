@@ -13,7 +13,16 @@ public sealed record LegRule
     public string Template { get; init; } = "";
     public string Listed { get; init; } = "";
     public List<int> Models { get; init; } = new();
+    /// <summary>The two templates in use before the last change of templates, for the way back; empty when none.</summary>
+    public string BeforeTemplate { get; init; } = "";
+    public string BeforeListed { get; init; } = "";
+    /// <summary>While a template without edits is in use: the templates before it whose names tell the sets apart.</summary>
+    public string FamilyTemplate { get; init; } = "";
+    public string FamilyListed { get; init; } = "";
 }
+
+/// <summary>A choice of templates for the rule, as the window offers it: its label and the rule it makes.</summary>
+public sealed record LegSet(string Label, LegRule Rule);
 
 /// <summary>One bone of a template, as Customize+ lists it.</summary>
 public sealed record SetupBone(string Name, double[] Translation, double[] Rotation, double[] Scaling, double[] ChildScaling,
@@ -91,7 +100,16 @@ public static class LegRules
         Template = Spelled(rule.Template),
         Listed = Spelled(rule.Listed),
         Models = rule.Models.Distinct().ToList(),
+        // hints only: what is no pair of templates there is dropped without a word
+        BeforeTemplate = Hint(rule.BeforeTemplate, null),
+        BeforeListed = Hint(rule.BeforeListed, rule.BeforeTemplate),
+        FamilyTemplate = Hint(rule.FamilyTemplate, null),
+        FamilyListed = Hint(rule.FamilyListed, rule.FamilyTemplate),
     };
+
+    // the second of a remembered pair counts only beside a first that is a template, and unlike it
+    private static string Hint(string? id, string? first) =>
+        IsId(id) && (first is null || (IsId(first) && Guid.Parse(first) != Guid.Parse(id!))) ? Spelled(id!) : "";
 
     // the order of the list is for the eye only
     private static bool SameModels(LegRule a, LegRule b) => a.Models.OrderBy(m => m).SequenceEqual(b.Models.OrderBy(m => m));
@@ -222,6 +240,95 @@ public static class LegRules
         if (rows.FirstOrDefault(row => Spelled(row.Id) == Spelled(rule.Listed)) is not { } listed) return null;
         if (Named(rows, Tagged(listed.Name).Stem, tag) is not { } second || second == first) return null;
         return Tidy(rule with { Template = first, Listed = second });
+    }
+
+    private static bool SameTemplates(LegRule a, LegRule b) =>
+        Spelled(a.Profile) == Spelled(b.Profile) && Spelled(a.Template) == Spelled(b.Template) && Spelled(a.Listed) == Spelled(b.Listed);
+
+    private static SetupTemplate? Row(IReadOnlyList<SetupTemplate> rows, string id) => rows.FirstOrDefault(row => Spelled(row.Id) == id);
+
+    /// <summary>Whether a template changes nothing, by Customize+'s own test for a bone it applies (as of 2.2.1.3).</summary>
+    public static bool Unedited(SetupTemplate row)
+    {
+        // a number that is none counts as an edit
+        static bool Off(double[] vector, double from, double by) => vector.Any(v => !(Math.Abs(v - from) <= by));
+        return !row.Bones.Any(bone => Off(bone.Translation, 0, 0.00001) || Off(bone.Rotation, 0, 0.1) || Off(bone.Scaling, 1, 0.00001)
+                                      || (bone.ChildScaleIndependent && Off(bone.ChildScaling, 1, 0.00001)));
+    }
+
+    // none when no template has an edit: bones that were not handed out would make every template look like one
+    private static HashSet<string> Bare(IReadOnlyList<SetupTemplate> rows) =>
+        rows.All(Unedited) ? new HashSet<string>() : rows.Where(Unedited).Select(row => Spelled(row.Id)).ToHashSet();
+
+    /// <summary>The rule about to be stored, with the templates it replaces kept for the way back and for the sets.</summary>
+    public static LegRule Remembering(LegRule? before, LegRule next, IReadOnlyList<SetupTemplate> rows)
+    {
+        var none = next with { BeforeTemplate = "", BeforeListed = "", FamilyTemplate = "", FamilyListed = "" };
+        if (before is null || Spelled(before.Profile) != Spelled(next.Profile)) return Tidy(none);
+        var kept = SameTemplates(before, next)
+            ? none with { BeforeTemplate = before.BeforeTemplate, BeforeListed = before.BeforeListed }
+            : none with { BeforeTemplate = before.Template, BeforeListed = before.Listed };
+        var held = kept with { FamilyTemplate = before.FamilyTemplate, FamilyListed = before.FamilyListed };
+        // rows without the rule's template judge nothing
+        if (Row(rows, Spelled(next.Template)) is null) return Tidy(held);
+        var bare = Bare(rows);
+        if (!bare.Contains(Spelled(next.Template))) return Tidy(kept);
+        return Tidy(Row(rows, Spelled(before.Template)) is null || bare.Contains(Spelled(before.Template))
+            ? held
+            : kept with { FamilyTemplate = before.Template, FamilyListed = before.Listed });
+    }
+
+    private static LegRule? Swapped(IReadOnlyList<SetupTemplate> rows, LegRule tidy, string template, string listed)
+    {
+        if (template.Length == 0 || Row(rows, template) is null || (listed.Length > 0 && Row(rows, listed) is null)) return null;
+        var swapped = tidy with { Template = template, Listed = listed };
+        return SameTemplates(swapped, tidy) ? null : swapped;
+    }
+
+    /// <summary>The rule with the templates it had before its last change, or null when none are remembered or one of
+    /// them has left the profile.</summary>
+    public static LegRule? Back(IReadOnlyList<SetupTemplate> rows, LegRule rule)
+    {
+        var tidy = Tidy(rule);
+        return Swapped(rows, tidy, tidy.BeforeTemplate, tidy.BeforeListed);
+    }
+
+    /// <summary>Every choice of templates the window offers with one press, in order, and the place of the one in use
+    /// (-1 when the rule's templates are none of them).</summary>
+    public static (List<LegSet> Sets, int Chosen) SetList(IReadOnlyList<SetupTemplate> rows, LegRule rule)
+    {
+        var tidy = Tidy(rule);
+        var sets = new List<LegSet>();
+        if (Row(rows, tidy.Template) is null || (tidy.Listed.Length > 0 && Row(rows, tidy.Listed) is null)) return (sets, -1);
+        var bare = Bare(rows);
+        // a template without edits tells no set by its name: the last templates that did stand in
+        var named = bare.Contains(tidy.Template) ? Swapped(rows, tidy, tidy.FamilyTemplate, tidy.FamilyListed) : tidy;
+        if (named is not null)
+            foreach (var tag in Sets(rows, named).Tags)
+                if ((InSet(rows, named, tag) ?? (SameTemplates(named, tidy) ? tidy : null)) is { } traded)
+                    sets.Add(new LegSet(tag.Length == 0 ? "Plain" : tag, tidy with { Template = traded.Template, Listed = traded.Listed }));
+        // first the templates without edits that are no member of a set, each alone
+        var members = sets.SelectMany(set => new[] { set.Rule.Template, set.Rule.Listed }).ToHashSet();
+        var alone = rows.Where(row => bare.Contains(Spelled(row.Id)) && !members.Contains(Spelled(row.Id)))
+            .GroupBy(row => row.Name.Trim(), StringComparer.OrdinalIgnoreCase).Where(same => same.Count() == 1).Select(same => same.First())
+            .OrderBy(row => row.Name, StringComparer.OrdinalIgnoreCase)
+            .Select(row => new LegSet(row.Name.Trim(), tidy with { Template = Spelled(row.Id), Listed = "" }));
+        sets.InsertRange(0, alone);
+        return (sets, sets.FindIndex(set => SameTemplates(set.Rule, tidy)));
+    }
+
+    /// <summary>The label of the choice the rule had before its last change, or null when there is no way back.</summary>
+    public static string? BackLabel(IReadOnlyList<SetupTemplate> rows, LegRule rule) =>
+        Back(rows, rule) is not { } back ? null
+        : SetList(rows, rule).Sets.FirstOrDefault(set => SameTemplates(set.Rule, back))?.Label ?? BackUnnamed;
+
+    public const string BackUnnamed = "the templates before";
+
+    /// <summary>The choice one step down or up the list; null at either end and from templates that are none of the choices.</summary>
+    public static LegRule? Step(IReadOnlyList<LegSet> sets, int chosen, int by)
+    {
+        var to = chosen + by;
+        return chosen < 0 || chosen >= sets.Count || to < 0 || to >= sets.Count || to == chosen ? null : sets[to].Rule;
     }
 
     public static LegRule With(LegRule rule, int model) => Tidy(rule with { Models = rule.Models.Append(model).ToList() });

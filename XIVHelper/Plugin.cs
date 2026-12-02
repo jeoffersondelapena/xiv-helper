@@ -72,6 +72,8 @@ public sealed class Plugin : IDalamudPlugin
         frameWatch = diag is null ? null : new FrameWatch(diag.Write);
         LoginReport.Instruction = ReadInstruction();
         diag?.Write($"XIV Helper {typeof(Plugin).Assembly.GetName().Version} loaded, pid {Environment.ProcessId}");
+        // read at load, so the log says where the version came from before the day it is needed
+        GameVersion();
         Func<uint> zoneUse = () => data.GetExcelSheet<Lumina.Excel.Sheets.TerritoryType>().TryGetRow(clientState.TerritoryType, out var zone) ? zone.TerritoryIntendedUse.RowId : 0;
         RsrState.ZoneUse = zoneUse;
         try

@@ -438,14 +438,7 @@ internal sealed class HelperWindow : IDisposable
         {
             string Name(string id) => view.Rows.FirstOrDefault(row => string.Equals(row.Id, id, StringComparison.OrdinalIgnoreCase))?.Name ?? id;
             var fits = LegRules.Fitting(view.Rule, profile);
-            // one set that is not in use is still a pick to offer
-            if (fits is not null && LegRules.Sets(view.Rows, fits) is var (tags, inUse) && (tags.Count > 1 || (tags.Count == 1 && inUse < 0)))
-            {
-                var labels = tags.ConvertAll(tag => tag.Length == 0 ? "Plain" : tag);
-                if (RowCombo("Template set", "Both templates at once: the ones named alike with this ending in brackets.", ref inUse, labels, "Mixed")
-                    && inUse >= 0 && inUse < tags.Count && LegRules.InSet(view.Rows, fits, tags[inUse]) is { } traded)
-                    watch.SetRule(traded);
-            }
+            if (fits is not null) DrawSets(watch, view.Rows, fits);
             var (ids, chosen) = LegRules.Choices(view.Rows, fits, listed: false);
             var hint = view.Rule is null ? "Pick one to make a rule. It starts switched off."
                 : fits is null ? "The rule is for another profile. Picking one moves it here, switched off."
@@ -458,6 +451,49 @@ internal sealed class HelperWindow : IDisposable
             if (RowCombo("Template under listed leg gear", "Ticked in its place while leg gear from the list is drawn.", ref other, names, "Not in this profile")
                 && other >= 0 && other < others.Count)
                 watch.SetRule(fits with { Listed = others[other] });
+        }
+
+        private static void DrawSets(SetupWatcher watch, IReadOnlyList<SetupTemplate> rows, LegRule rule)
+        {
+            var (sets, chosen) = LegRules.SetList(rows, rule);
+            var back = LegRules.Back(rows, rule);
+            // nothing to choose between and nowhere to go back to
+            if (back is null && (sets.Count == 0 || (sets.Count == 1 && chosen == 0))) return;
+            var backLabel = "Back to " + (LegRules.BackLabel(rows, rule) ?? "...");
+            // one width for every label, so the arrows beside it stay put
+            var backWidth = sets.Select(set => "Back to " + set.Label).Append("Back to " + LegRules.BackUnnamed)
+                .Max(text => M3Widgets.ButtonWidth(FontAwesomeIcon.ExchangeAlt, text));
+            var (height, arrow, gap) = (M3Widgets.ButtonHeight, M3Widgets.IconButtonSize, M3.Space2);
+            var row = M3SettingRow.Begin("Template set", "One press for each. The arrows step through them.",
+                new Vector2(backWidth + gap + arrow * 2f, height));
+            LegRule? next = null;
+            ImGui.SetCursorScreenPos(row.ControlPosition);
+            if (M3Widgets.Button("##setBack", backLabel, M3ButtonStyle.Tonal, FontAwesomeIcon.ExchangeAlt, backWidth, back is not null,
+                    "The templates in use before the last change.") && back is not null)
+                next = back;
+            var arrows = row.ControlPosition + new Vector2(backWidth + gap, (height - arrow) * 0.5f);
+            var (down, up) = (LegRules.Step(sets, chosen, -1), LegRules.Step(sets, chosen, 1));
+            ImGui.SetCursorScreenPos(arrows);
+            if (M3Widgets.IconButton("##setDown", FontAwesomeIcon.ChevronLeft, "One choice down the list", enabled: down is not null) && down is not null)
+                next = down;
+            ImGui.SetCursorScreenPos(arrows + new Vector2(arrow, 0f));
+            if (M3Widgets.IconButton("##setUp", FontAwesomeIcon.ChevronRight, "One choice up the list", enabled: up is not null) && up is not null)
+                next = up;
+            M3SettingRow.End(in row);
+            // in line with the row's label
+            var indent = M3Style.Spacing(12f, 8f);
+            ImGui.Indent(indent);
+            var flow = new M3Flow();
+            for (var at = 0; at < sets.Count; at++)
+            {
+                flow.Next(M3Widgets.ChipWidth(sets[at].Label));
+                // an id by position would name another choice once the list changes
+                if (M3Widgets.Chip($"##set{sets[at].Rule.Template}{sets[at].Rule.Listed}", sets[at].Label, at == chosen) && at != chosen)
+                    next = sets[at].Rule;
+            }
+            ImGui.Unindent(indent);
+            ImGui.Dummy(new Vector2(0f, M3.Space1));
+            if (next is not null) watch.SetRule(next);
         }
 
         private static void DrawListed(SetupWatcher watch, SetupWatcher.LegsView view, LegRule rule)

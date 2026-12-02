@@ -657,6 +657,7 @@ internal sealed class SetupWatcher : IDisposable
         {
             Follow(DateTime.UtcNow);
             if (character == 0) return;
+            if (next is not null) next = LegRules.Remembering(rule, next, rows);
             var dropped = ruleDropped.ToList();
             dropped.AddRange(LegRules.Dropped(rule, next).Select(Guid.Parse));
             var path = RulePath(character);

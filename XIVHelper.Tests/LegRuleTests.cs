@@ -471,7 +471,9 @@ public class LegRuleTests
             LegRules.LetGoTrace(Hips, "Customize+ answered code 2", 2));
     }
 
-    private static SetupTemplate Row(string id, string name) => new(id, name, false, Array.Empty<SetupBone>());
+    private static SetupTemplate Row(string id, string name) => new(id, name, false, new[] { Scaled("j_sebo_a", 1, 0.9, 0.8) });
+
+    private static SetupTemplate Empty(string id, string name) => new(id, name, false, Array.Empty<SetupBone>());
 
     // the plain pair, the same pair at two strengths, a strength with only one of the two, and a template of another family
     private static List<SetupTemplate> Family() => new()
@@ -613,5 +615,260 @@ public class LegRuleTests
         var gone = "66666666-6666-6666-6666-666666666666";
         Assert.Equal(-1, LegRules.Choices(Rows(), Rule(700) with { Template = gone }, listed: false).Chosen);
         Assert.Equal(-1, LegRules.Choices(Rows(), Rule(700) with { Listed = gone }, listed: true).Chosen);
+    }
+
+    private const string Lone = "abababab-abab-abab-abab-abababababab";
+    private const string Lone2 = "cdcdcdcd-cdcd-cdcd-cdcd-cdcdcdcdcdcd";
+    private const string Strong = "44444444-4444-4444-4444-444444444444";
+    private const string StrongListed = "55555555-5555-5555-5555-555555555555";
+    private const string Gone = "12121212-1212-1212-1212-121212121212";
+
+    // the family, a template without edits, and a template with edits that belongs to no set
+    private static List<SetupTemplate> WithLone() =>
+        Family().Append(Empty(Lone, "Unchanged")).Append(Row("efefefef-efef-efef-efef-efefefefefef", "Face")).ToList();
+
+    private static List<string> Labels(IReadOnlyList<SetupTemplate> rows, LegRule rule) => LegRules.SetList(rows, rule).Sets.ConvertAll(set => set.Label);
+
+    private static LegRule StrongPair => Pair(700) with { Template = Strong, Listed = StrongListed };
+
+    [Fact]
+    public void A_template_changes_nothing_when_no_bone_of_it_is_past_what_customize_applies()
+    {
+        Assert.True(LegRules.Unedited(Empty(Lone, "Unchanged")));
+        Assert.True(LegRules.Unedited(new SetupTemplate(Lone, "Unchanged", false, new[] { Scaled("j_kosi", 1, 1, 1.000001) })));
+        Assert.False(LegRules.Unedited(new SetupTemplate(Lone, "Unchanged", false, new[] { Scaled("j_kosi", 1, 1, 1.001) })));
+        Assert.False(LegRules.Unedited(new SetupTemplate(Lone, "Unchanged", false, new[] { Moved("j_kosi", 0, 0.001, 0, 1) })));
+        Assert.False(LegRules.Unedited(Row(Hips, "Tall with hips")));
+        SetupTemplate Turned(double degrees) => new(Lone, "Unchanged", false, new[] { new SetupBone("j_kosi", Zero, new[] { 0, 0, degrees }, One, One, false, false, false, false) });
+        Assert.True(LegRules.Unedited(Turned(0.05)));
+        Assert.False(LegRules.Unedited(Turned(0.2)));
+        Assert.False(LegRules.Unedited(Turned(double.NaN)));
+        SetupTemplate Child(bool own) => new(Lone, "Unchanged", false, new[] { new SetupBone("j_kosi", Zero, Zero, One, new[] { 1, 1.2, 1 }, false, false, false, own) });
+        Assert.True(LegRules.Unedited(Child(false)));
+        Assert.False(LegRules.Unedited(Child(true)));
+    }
+
+    [Fact]
+    public void A_profile_in_which_no_template_has_an_edit_offers_none_as_the_one_without()
+    {
+        var rows = new List<SetupTemplate> { Empty(Base, "Tall"), Empty(Hips, "Tall with hips"), Empty(Lone, "Unchanged") };
+        Assert.Equal(new[] { "Plain" }, Labels(rows, Pair(700)));
+    }
+
+    [Fact]
+    public void A_template_without_edits_that_is_a_member_of_a_set_stays_one()
+    {
+        var rows = WithLone().Select(row => row.Id == StrongListed ? Empty(StrongListed, row.Name) : row).ToList();
+        Assert.Equal(new[] { "Unchanged", "Plain", "x1.5", "x10" }, Labels(rows, Pair(700)));
+    }
+
+    [Fact]
+    public void Every_choice_is_one_entry_the_template_without_edits_first_then_the_sets_in_order()
+    {
+        var (sets, chosen) = LegRules.SetList(WithLone(), Pair(700, 701) with { On = false });
+        Assert.Equal(new[] { "Unchanged", "Plain", "x1.5", "x10" }, sets.ConvertAll(set => set.Label));
+        Assert.Equal(1, chosen);
+        Assert.Equal((Lone, ""), (sets[0].Rule.Template, sets[0].Rule.Listed));
+        Assert.Equal((Strong, StrongListed), (sets[2].Rule.Template, sets[2].Rule.Listed));
+        Assert.All(sets, set =>
+        {
+            Assert.Equal((false, Profile), (set.Rule.On, set.Rule.Profile));
+            Assert.Equal(new[] { 700, 701 }, set.Rule.Models);
+        });
+        Assert.Equal(2, LegRules.SetList(WithLone(), StrongPair).Chosen);
+    }
+
+    [Fact]
+    public void A_template_with_edits_that_belongs_to_no_set_is_no_choice()
+    {
+        Assert.DoesNotContain("Face", Labels(WithLone(), Pair(700)));
+        Assert.DoesNotContain("Short (x1.5)", Labels(WithLone(), Pair(700)));
+    }
+
+    [Fact]
+    public void A_rule_with_one_template_keeps_its_sets_whether_its_name_has_an_ending_or_not()
+    {
+        var expected = new[] { "Unchanged", "Plain", "x1.5", "x2", "x10" };
+        Assert.Equal(expected, Labels(WithLone(), Rule(700)));
+        Assert.Equal(1, LegRules.SetList(WithLone(), Rule(700)).Chosen);
+        Assert.Equal(expected, Labels(WithLone(), Rule(700) with { Template = Strong }));
+        Assert.Equal(2, LegRules.SetList(WithLone(), Rule(700) with { Template = Strong }).Chosen);
+    }
+
+    [Fact]
+    public void While_the_template_without_edits_is_in_use_the_sets_are_those_of_the_templates_before_it()
+    {
+        var bare = Rule(700) with { Template = Lone, FamilyTemplate = Strong, FamilyListed = StrongListed };
+        var (sets, chosen) = LegRules.SetList(WithLone(), bare);
+        Assert.Equal(new[] { "Unchanged", "Plain", "x1.5", "x10" }, sets.ConvertAll(set => set.Label));
+        Assert.Equal(0, chosen);
+        Assert.Equal((Hips, Base), (sets[1].Rule.Template, sets[1].Rule.Listed));
+        Assert.Equal((Strong, StrongListed), (sets[2].Rule.Template, sets[2].Rule.Listed));
+        Assert.Equal(new[] { "Unchanged" }, Labels(WithLone(), Rule(700) with { Template = Lone }));
+        Assert.Equal(new[] { "Unchanged" }, Labels(WithLone(), bare with { FamilyTemplate = Gone }));
+    }
+
+    [Fact]
+    public void The_list_stays_the_same_from_one_template_without_edits_to_another()
+    {
+        var rows = WithLone().Append(Empty(Lone2, "Unchanged too")).ToList();
+        var first = LegRules.Remembering(StrongPair, StrongPair with { Template = Lone, Listed = "" }, rows);
+        var second = LegRules.Remembering(first, first with { Template = Lone2 }, rows);
+        var expected = new[] { "Unchanged", "Unchanged too", "Plain", "x1.5", "x10" };
+        Assert.Equal(expected, Labels(rows, StrongPair));
+        Assert.Equal(expected, Labels(rows, first));
+        Assert.Equal(expected, Labels(rows, second));
+        Assert.Equal((0, 1), (LegRules.SetList(rows, first).Chosen, LegRules.SetList(rows, second).Chosen));
+        Assert.Equal("Unchanged", LegRules.BackLabel(rows, second));
+    }
+
+    [Fact]
+    public void Templates_without_edits_named_alike_are_not_offered_and_a_rule_whose_template_is_gone_offers_nothing()
+    {
+        var twice = WithLone().Append(Empty(Lone2, "unchanged ")).ToList();
+        Assert.Equal(new[] { "Plain", "x1.5", "x10" }, Labels(twice, Pair(700)));
+        Assert.Empty(Labels(WithLone(), Pair(700) with { Template = Gone }));
+        Assert.Empty(Labels(WithLone(), Pair(700) with { Listed = Gone }));
+    }
+
+    [Fact]
+    public void No_entry_is_in_use_when_the_rules_templates_are_none_of_the_choices_and_no_arrow_starts_from_there()
+    {
+        var mixed = Pair(700) with { Listed = StrongListed };
+        var (sets, chosen) = LegRules.SetList(WithLone(), mixed);
+        Assert.Equal(-1, chosen);
+        Assert.Equal(new[] { "Unchanged", "Plain", "x1.5", "x10" }, sets.ConvertAll(set => set.Label));
+        Assert.Null(LegRules.Step(sets, chosen, 1));
+        Assert.Null(LegRules.Step(sets, chosen, -1));
+    }
+
+    [Fact]
+    public void The_sets_stay_while_the_template_without_edits_is_joined_by_another_and_after_the_way_back()
+    {
+        var rows = WithLone();
+        var bare = LegRules.Remembering(StrongPair, StrongPair with { Template = Lone, Listed = "" }, rows);
+        var joined = LegRules.Remembering(bare, bare with { Listed = Base }, rows);
+        Assert.Equal((Strong, StrongListed), (joined.FamilyTemplate, joined.FamilyListed));
+        Assert.Equal(new[] { "Unchanged", "Plain", "x1.5", "x10" }, Labels(rows, joined));
+        Assert.Equal(-1, LegRules.SetList(rows, joined).Chosen);
+        var back = LegRules.Remembering(joined, LegRules.Back(rows, joined)!, rows);
+        Assert.Equal((Lone, "", Strong, StrongListed), (back.Template, back.Listed, back.FamilyTemplate, back.FamilyListed));
+        Assert.Equal(new[] { "Unchanged", "Plain", "x1.5", "x10" }, Labels(rows, back));
+    }
+
+    [Fact]
+    public void A_press_made_while_the_templates_cannot_be_read_keeps_what_was_remembered()
+    {
+        var bare = LegRules.Remembering(StrongPair, StrongPair with { Template = Lone, Listed = "" }, WithLone());
+        foreach (var unread in new[] { new List<SetupTemplate>(), new List<SetupTemplate> { Row(Gone, "Another profile's") } })
+        {
+            var off = LegRules.Remembering(bare, bare with { On = false, Models = new List<int> { 700, 702 } }, unread);
+            Assert.Equal((Strong, StrongListed, Strong, StrongListed), (off.BeforeTemplate, off.BeforeListed, off.FamilyTemplate, off.FamilyListed));
+        }
+    }
+
+    [Fact]
+    public void The_arrows_step_one_choice_and_stop_at_either_end()
+    {
+        var (sets, chosen) = LegRules.SetList(WithLone(), Pair(700));
+        Assert.Equal(1, chosen);
+        Assert.Equal(Lone, LegRules.Step(sets, chosen, -1)!.Template);
+        Assert.Equal(Strong, LegRules.Step(sets, chosen, 1)!.Template);
+        Assert.Null(LegRules.Step(sets, 0, -1));
+        Assert.Null(LegRules.Step(sets, sets.Count - 1, 1));
+        Assert.Null(LegRules.Step(new List<LegSet>(), -1, 1));
+    }
+
+    [Fact]
+    public void The_templates_replaced_are_remembered_and_a_change_that_leaves_them_alone_keeps_the_memory()
+    {
+        var rows = WithLone();
+        var first = LegRules.Remembering(Pair(700), StrongPair, rows);
+        Assert.Equal((Hips, Base, "", ""), (first.BeforeTemplate, first.BeforeListed, first.FamilyTemplate, first.FamilyListed));
+        var off = LegRules.Remembering(first, first with { On = false, Models = new List<int> { 700, 701 }, BeforeTemplate = "", BeforeListed = "" }, rows);
+        Assert.Equal((Hips, Base), (off.BeforeTemplate, off.BeforeListed));
+        var bare = LegRules.Remembering(off, off with { Template = Lone, Listed = "" }, rows);
+        Assert.Equal((Strong, StrongListed, Strong, StrongListed), (bare.BeforeTemplate, bare.BeforeListed, bare.FamilyTemplate, bare.FamilyListed));
+        var again = LegRules.Remembering(bare, bare with { On = true }, rows);
+        Assert.Equal((Strong, StrongListed, Strong, StrongListed), (again.BeforeTemplate, again.BeforeListed, again.FamilyTemplate, again.FamilyListed));
+        var set = LegRules.Remembering(again, again with { Template = Hips, Listed = Base }, rows);
+        Assert.Equal((Lone, "", "", ""), (set.BeforeTemplate, set.BeforeListed, set.FamilyTemplate, set.FamilyListed));
+        var fresh = LegRules.Remembering(null, StrongPair with { BeforeTemplate = Hips, FamilyTemplate = Hips }, rows);
+        Assert.Equal(("", "", "", ""), (fresh.BeforeTemplate, fresh.BeforeListed, fresh.FamilyTemplate, fresh.FamilyListed));
+        var moved = LegRules.Remembering(first, first with { Profile = "99999999-0000-0000-0000-999999999999" }, rows);
+        Assert.Equal(("", ""), (moved.BeforeTemplate, moved.BeforeListed));
+    }
+
+    [Fact]
+    public void The_way_back_trades_the_templates_for_the_ones_before_and_back_again()
+    {
+        var rows = WithLone();
+        var strong = LegRules.Remembering(Pair(700), StrongPair, rows);
+        var back = LegRules.Back(rows, strong)!;
+        Assert.Equal((Hips, Base), (back.Template, back.Listed));
+        Assert.Equal("Plain", LegRules.BackLabel(rows, strong));
+        var stored = LegRules.Remembering(strong, back, rows);
+        Assert.Equal((Strong, StrongListed), (stored.BeforeTemplate, stored.BeforeListed));
+        Assert.Equal("x1.5", LegRules.BackLabel(rows, stored));
+        var bare = LegRules.Remembering(stored, stored with { Template = Lone, Listed = "" }, rows);
+        Assert.Equal("Plain", LegRules.BackLabel(rows, bare));
+        Assert.Equal("Unchanged", LegRules.BackLabel(rows, LegRules.Remembering(bare, LegRules.Back(rows, bare)!, rows)));
+    }
+
+    [Fact]
+    public void There_is_no_way_back_without_a_memory_or_to_a_template_that_left_the_profile()
+    {
+        var rows = WithLone();
+        Assert.Null(LegRules.Back(rows, Pair(700)));
+        Assert.Null(LegRules.BackLabel(rows, Pair(700)));
+        Assert.Null(LegRules.Back(rows, Pair(700) with { BeforeTemplate = Gone }));
+        Assert.Null(LegRules.Back(rows, Pair(700) with { BeforeTemplate = Strong, BeforeListed = Gone }));
+        Assert.Null(LegRules.Back(rows, Pair(700) with { BeforeTemplate = Hips, BeforeListed = Base }));
+        Assert.Equal(LegRules.BackUnnamed, LegRules.BackLabel(rows, Pair(700) with { BeforeTemplate = Strong, BeforeListed = Base }));
+    }
+
+    [Fact]
+    public void Going_to_the_template_without_edits_lets_go_of_the_pair_and_coming_back_lets_go_of_it()
+    {
+        var bare = Pair(700) with { Template = Lone, Listed = "" };
+        Assert.Equal(new[] { Hips, Base }.OrderBy(id => id), LegRules.Dropped(Pair(700), bare).OrderBy(id => id));
+        Assert.Equal(new[] { Lone }, LegRules.Dropped(bare, Pair(700)));
+    }
+
+    [Fact]
+    public void What_is_remembered_is_no_part_of_the_rule_that_a_saved_setup_watches()
+    {
+        var remembered = Pair(700) with { BeforeTemplate = Strong, BeforeListed = StrongListed, FamilyTemplate = Strong, FamilyListed = StrongListed };
+        Assert.True(LegRules.Same(Pair(700), remembered));
+        Assert.Empty(LegRules.Changes(Pair(700), remembered));
+    }
+
+    private static string Written(string more) =>
+        $"{{\"Version\":1,\"On\":true,\"Profile\":\"{Profile}\",\"Template\":\"{Hips}\",\"Listed\":\"{Base}\",\"Models\":[700]{more}}}";
+
+    [Fact]
+    public void A_rule_file_keeps_what_is_remembered_and_one_written_without_it_reads_too()
+    {
+        var kept = Pair(700) with { BeforeTemplate = Strong, BeforeListed = StrongListed, FamilyTemplate = Strong, FamilyListed = StrongListed };
+        var (read, error) = LegRules.FromJson(LegRules.ToJson(kept));
+        Assert.Null(error);
+        Assert.Equal((Strong, StrongListed, Strong, StrongListed), (read!.BeforeTemplate, read.BeforeListed, read.FamilyTemplate, read.FamilyListed));
+        var (old, oldError) = LegRules.FromJson(Written(""));
+        Assert.Null(oldError);
+        Assert.Equal(("", "", "", ""), (old!.BeforeTemplate, old.BeforeListed, old.FamilyTemplate, old.FamilyListed));
+    }
+
+    [Fact]
+    public void What_a_hand_wrote_into_the_memory_is_spelled_alike_or_dropped_and_never_makes_a_rule_that_cannot_be_used()
+    {
+        var (spelled, _) = LegRules.FromJson(Written($",\"BeforeTemplate\":\"{Strong.ToUpperInvariant()}\",\"BeforeListed\":\"{{{StrongListed}}}\""));
+        Assert.Equal((Strong, StrongListed), (spelled!.BeforeTemplate, spelled.BeforeListed));
+        var (junk, junkError) = LegRules.FromJson(Written($",\"BeforeTemplate\":\"none\",\"BeforeListed\":\"{StrongListed}\",\"FamilyTemplate\":\"\",\"FamilyListed\":\"{Strong}\""));
+        Assert.Null(junkError);
+        Assert.Equal(("", "", "", ""), (junk!.BeforeTemplate, junk.BeforeListed, junk.FamilyTemplate, junk.FamilyListed));
+        var (twice, twiceError) = LegRules.FromJson(Written($",\"BeforeTemplate\":\"{Strong}\",\"BeforeListed\":\"{Strong}\""));
+        Assert.Null(twiceError);
+        Assert.Equal((Strong, ""), (twice!.BeforeTemplate, twice.BeforeListed));
+        Assert.Null(LegRules.Fault(LegRules.Back(WithLone(), twice)!));
     }
 }
