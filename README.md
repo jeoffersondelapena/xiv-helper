@@ -366,7 +366,11 @@ Dalamud's own kind, and with them the Escape key, had not run yet when this was 
 Some leg gear is modelled with a shape of its own, and a Customize+ template that gives every other leg gear that same
 shape then adds to it: under such gear the body comes out twice as changed, and a coat worn over it lets it show
 through. So a character can have one rule: **a template of its Customize+ profile is ticked, except while one of the
-listed leg models is drawn; then a second template is ticked in its place, or none.**
+listed leg models is drawn; then a second template is ticked in its place, or none.** A rule may name the same
+template for both: it then stays ticked whatever the leg gear, and nothing is switched when the leg gear changes. The
+template is ticked once, when the rule is loaded or a row was found wrong, and Customize+ answers that without saving
+or telling anyone when the row is ticked already (`ProfileManager.EnableTemplate`, read on its main branch on
+2026-12-02).
 
 | Part | How |
 |---|---|
@@ -377,7 +381,7 @@ listed leg models is drawn; then a second template is ticked in its place, or no
 
 The rule is in the window (`/helper`), on the "Body by leg gear" page: a switch with what the rule does right now
 under it, a dropdown for the template under other leg gear and one for the template under listed leg gear (the
-templates of the profile in use, or "Nothing"), the listed leg gear as rows that name the item using each model, with
+templates of the profile in use, the one picked above among them, or "Nothing"), the listed leg gear as rows that name the item using each model, with
 arrows to move one up or down and a cross to take it out, the leg gear drawn now with "Add" (it goes to the bottom of
 the list), and "Remove the rule", which has to be held for a second. The order of the list is for the eye only: the
 rule treats the listed leg gear alike, and moving a row is no change to the setup.
@@ -387,10 +391,18 @@ with "Tall with hips" and "Tall" in the rule, and "Tall with hips (x1.5)" and "T
 "Template set" row appears above the two template dropdowns, with one chip for each choice ("Plain", "x1.5") and the
 one in use filled; a press moves both templates at once (the one, for a rule with none under listed leg gear), and the
 rows the rule lets go of are unticked as after any other pick. An ending is offered only when the profile holds exactly
-one template of that name for each of the rule's templates, and two different ones; no chip is filled while the rule's
+one template of that name for each of the rule's templates, and two different ones (for a rule that names one template
+for both, that template's namesake under the ending, again for both); no chip is filled while the rule's
 templates are none of the choices. A template without any edit (by Customize+'s own test for a bone it applies) that is
-no member of a set is a choice by itself, before the sets, under its own name: it is ticked under other leg gear and
-nothing under listed leg gear, which shows the body as the game makes it. Two such templates of one name are not
+no member of a set is a choice by itself, before the sets, under its own name: the rule names it for both kinds of leg
+gear, so it stays ticked and nothing is switched, which shows the body as the game makes it. Until 2026-12-02 this
+choice ticked the template under other leg gear and nothing under listed leg gear: the same body, with a tick and an
+untick at every change between the two kinds, and "Nothing" in the second dropdown where the user expected the
+template's name. A rule still written that way is shown as this choice (its chip is filled and the arrows step from
+it) and goes on switching as written until its chip is pressed, which rewrites it to name the template for both, as
+does the way back to it. To a saved setup the two forms are two rules, so a setup saved under the old form reads as
+changed until it is saved again. A set whose template has no edits and has nothing beside it is offered the same way,
+and a move between the two forms of one body keeps what was remembered. Two such templates of one name are not
 offered, and none is while no template of the profile has an edit. While one is the rule's template its name tells no
 set, so the sets shown are those of the last templates whose names did, and the row of chips stays as it was. Two
 arrows in the row step one choice down or up the list (not from templates that are none of the choices), and "Back to
@@ -403,7 +415,9 @@ saved setup compares, though a saved setup's copy of the rule carries them. A pr
 off changes only which templates the rule names: the ones it named before stay as they are ticked, also once it is
 switched on, and are unticked in Customize+. Until 2026-12-02 the sets were a dropdown, which took
 two presses and a move of the pointer for every change; that one drew as meant in the game on 2026-12-01 and its picks
-ran on 2026-12-02. The chips, the arrows and the way back had not been seen in the game when this was written.
+ran on 2026-12-02. The chips, the arrows and the way back ran in the game on 2026-12-02 (over 120 changes, every
+template let go of unticked); how the row draws, and a rule that names one template for both, had not been seen in the
+game when this was written.
 A rule made there starts switched off, so that one click cannot change how the character looks; the switch turns it
 on, and off again without losing it (the rows then stay as they are ticked). A dropdown of a rule that is on swaps
 rows: once the rule's own rows are as it wants them, the one it let go of is unticked. Left ticked it would stay in force

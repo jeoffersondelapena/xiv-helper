@@ -89,7 +89,6 @@ public class LegRuleTests
         Assert.Equal("its list of leg models is missing", LegRules.FromJson("{\"Version\":1,\"Profile\":\"" + Profile + "\",\"Template\":\"" + Hips + "\",\"Models\":null}").Error);
         Assert.Equal("its template for listed leg gear is missing", LegRules.FromJson("{\"Version\":1,\"Profile\":\"" + Profile + "\",\"Template\":\"" + Hips + "\",\"Listed\":null}").Error);
         Assert.Equal("its template for listed leg gear is no template", LegRules.FromJson(LegRules.ToJson(Rule(700) with { Listed = "tall" })).Error);
-        Assert.Equal("it names one template for both cases", LegRules.FromJson(LegRules.ToJson(Rule(700) with { Listed = Hips.ToUpperInvariant() })).Error);
         Assert.Equal("a leg model in it is out of range", LegRules.FromJson(LegRules.ToJson(Rule(70000))).Error);
         Assert.Equal("a leg model in it is out of range", LegRules.FromJson(LegRules.ToJson(Rule(-1))).Error);
         Assert.Null(LegRules.FromJson(LegRules.ToJson(Rule())).Error);
@@ -105,6 +104,73 @@ public class LegRuleTests
         Assert.Equal(new Dictionary<string, bool> { [Hips] = false }, LegRules.Ticks(Rule(700), listed: true));
         Assert.Equal(new Dictionary<string, bool> { [Hips] = true, [Base] = false }, LegRules.Ticks(Pair(700), listed: false));
         Assert.Equal(new Dictionary<string, bool> { [Hips] = false, [Base] = true }, LegRules.Ticks(Pair(700), listed: true));
+    }
+
+    private static LegRule Both(params int[] models) => Rule(models) with { Listed = Hips };
+
+    [Fact]
+    public void A_rule_that_names_one_template_for_both_keeps_it_ticked_whatever_the_leg_gear()
+    {
+        Assert.True(LegRules.OneTemplate(Both(700)));
+        Assert.True(LegRules.OneTemplate(Rule(700) with { Listed = "{" + Hips.ToUpperInvariant() + "}" }));
+        Assert.False(LegRules.OneTemplate(Pair(700)));
+        Assert.False(LegRules.OneTemplate(Rule(700)));
+        var (read, error) = LegRules.FromJson(LegRules.ToJson(Rule(700) with { Listed = Hips.ToUpperInvariant() }));
+        Assert.Null(error);
+        Assert.Equal((Hips, Hips), (read!.Template, read.Listed));
+        foreach (var listed in new[] { false, true })
+        {
+            Assert.Equal(new Dictionary<string, bool> { [Hips] = true }, LegRules.Ticks(read, listed));
+            Assert.Equal((Hips, (string?)null), LegRules.Calls(read, listed));
+        }
+        Assert.False(LegRules.Same(Both(700), Rule(700)));
+        Assert.Equal(new[] { Base }, LegRules.Dropped(Pair(700), Both(700)));
+        Assert.Empty(LegRules.Dropped(Both(700), Pair(700)));
+        Assert.Empty(LegRules.Dropped(Rule(700), Both(700)));
+    }
+
+    [Fact]
+    public void Rows_set_for_one_kind_of_leg_gear_are_right_for_the_other_only_under_a_rule_with_one_template()
+    {
+        foreach (var rule in new[] { Rule(700), Pair(700) })
+        {
+            Assert.True(LegRules.Settled(rule, false, false));
+            Assert.True(LegRules.Settled(rule, true, true));
+            Assert.False(LegRules.Settled(rule, false, true));
+            Assert.False(LegRules.Settled(rule, true, false));
+            Assert.False(LegRules.Settled(rule, null, false));
+        }
+        Assert.True(LegRules.Settled(Both(700), false, true));
+        Assert.True(LegRules.Settled(Both(700), true, false));
+        Assert.False(LegRules.Settled(Both(700), null, true));
+        Assert.False(LegRules.Settled(Both(700), null, false));
+    }
+
+    [Fact]
+    public void A_pick_in_the_first_dropdown_leaves_the_second_slot_of_a_rule_with_one_template_as_it_is()
+    {
+        var picked = LegRules.Picked(Both(700), Profile, Base);
+        Assert.Equal((Base, Hips), (picked.Template, picked.Listed));
+        var same = LegRules.Picked(Both(700), Profile, Hips);
+        Assert.Equal((Hips, Hips), (same.Template, same.Listed));
+    }
+
+    [Fact]
+    public void The_row_to_tick_and_the_row_to_untick_are_the_ones_the_ticks_ask_for()
+    {
+        Assert.Equal((Hips, (string?)null), LegRules.Calls(Rule(700), listed: false));
+        Assert.Equal(((string?)null, Hips), LegRules.Calls(Rule(700), listed: true));
+        Assert.Equal((Hips, Base), LegRules.Calls(Pair(700), listed: false));
+        Assert.Equal((Base, Hips), LegRules.Calls(Pair(700), listed: true));
+        foreach (var rule in new[] { Rule(700), Pair(700), Both(700) })
+            foreach (var listed in new[] { false, true })
+            {
+                var (tick, untick) = LegRules.Calls(rule, listed);
+                var asked = new Dictionary<string, bool>();
+                if (tick is not null) asked[tick] = true;
+                if (untick is not null) asked[untick] = false;
+                Assert.Equal(LegRules.Ticks(rule, listed), asked);
+            }
     }
 
     [Fact]
@@ -158,6 +224,11 @@ public class LegRuleTests
         Assert.Equal("Now: \"Tall with hips\" is unticked, since listed leg gear is drawn.", LegRules.StateLine(LegState.ListedGear, "Tall with hips", null));
         Assert.Equal("Now: \"Tall\" is ticked in place of \"Tall with hips\", since listed leg gear is drawn.", LegRules.StateLine(LegState.ListedGear, "Tall with hips", "Tall"));
         Assert.Equal("Now: \"Tall with hips\" is ticked, since the leg gear drawn is not in the list.", LegRules.StateLine(LegState.OtherGear, "Tall with hips", "Tall"));
+        foreach (var state in new[] { LegState.OtherGear, LegState.ListedGear })
+            Assert.Equal("Now: \"Tall with hips\" is ticked whatever the leg gear, since the rule names it for both.",
+                LegRules.StateLine(state, "Tall with hips", "Tall with hips", one: true));
+        Assert.Contains("switched off", LegRules.StateLine(LegState.Off, "Tall with hips", "Tall with hips", one: true));
+        Assert.StartsWith("Not carried out", LegRules.StateLine(LegState.Unfit, "Tall with hips", "Tall with hips", LegRules.OtherProfile, one: true));
         Assert.Contains("nothing is switched", LegRules.StateLine(LegState.Unread, "Tall with hips", null));
         Assert.Contains("switched off", LegRules.StateLine(LegState.Off, "Tall with hips", null));
         Assert.StartsWith("No rule", LegRules.StateLine(LegState.NoRule, "", null));
@@ -377,6 +448,7 @@ public class LegRuleTests
         Assert.Equal("legs-0040000000ABCDEF.json", LegRules.FileName(0x0040000000ABCDEF));
         Assert.Equal($"legs: rule on: in profile {Profile} template {Hips} is ticked, and template {Base} while leg model 12, 700 is drawn", LegRules.LoadedTrace(Pair(700, 12)));
         Assert.Equal($"legs: rule off: in profile {Profile} template {Hips} is ticked, and none while leg model 700 is drawn", LegRules.LoadedTrace(Rule(700) with { On = false }));
+        Assert.Equal($"legs: rule on: in profile {Profile} template {Hips} is ticked, and the same one while leg model 700 is drawn", LegRules.LoadedTrace(Both(700)));
         Assert.Equal("legs: model 700 drawn (listed), rows set for it (leg gear changed; code 0)", LegRules.SwitchTrace(700, true, "leg gear changed", 0));
     }
 
@@ -556,13 +628,27 @@ public class LegRuleTests
     }
 
     [Fact]
-    public void A_set_never_names_one_template_for_both_cases()
+    public void A_set_of_two_templates_never_names_one_for_both_cases()
     {
         var rows = new List<SetupTemplate> { Row(Base, "Tall (a)"), Row(Hips, "Tall (b)") };
         var rule = Pair(700);
         Assert.Null(LegRules.InSet(rows, rule, "a"));
         Assert.Null(LegRules.InSet(rows, rule, "b"));
         Assert.Empty(LegRules.Sets(rows, rule).Tags);
+    }
+
+    [Fact]
+    public void A_rule_that_names_one_template_for_both_is_offered_that_templates_endings_and_stays_one()
+    {
+        var (tags, chosen) = LegRules.Sets(Family(), Both(700));
+        Assert.Equal(new[] { "", "x1.5", "x2", "x10" }, tags);
+        Assert.Equal(0, chosen);
+        var strong = LegRules.InSet(Family(), Both(700), "x1.5")!;
+        Assert.Equal((Strong, Strong), (strong.Template, strong.Listed));
+        Assert.Null(LegRules.Fault(strong));
+        Assert.Equal(1, LegRules.Sets(Family(), strong).Chosen);
+        Assert.Equal(new[] { "Unchanged", "Plain", "x1.5", "x2", "x10" }, Labels(WithLone(), Both(700)));
+        Assert.Equal(1, LegRules.SetList(WithLone(), Both(700)).Chosen);
     }
 
     [Fact]
@@ -601,11 +687,12 @@ public class LegRuleTests
         Assert.Equal(1, chosen);
         Assert.Equal(-1, LegRules.Choices(Rows(), null, listed: false).Chosen);
 
-        // for listed leg gear: nothing first, and never the rule's own template
+        // for listed leg gear: nothing first, and the rule's own template among the others
         var (others, other) = LegRules.Choices(Rows(), Pair(700), listed: true);
-        Assert.Equal(new[] { "", Base }, others);
+        Assert.Equal(new[] { "", Base, Hips }, others);
         Assert.Equal(1, other);
         Assert.Equal(0, LegRules.Choices(Rows(), Rule(700), listed: true).Chosen);
+        Assert.Equal(2, LegRules.Choices(Rows(), Both(700), listed: true).Chosen);
         Assert.Empty(LegRules.Choices(Rows(), null, listed: true).Ids);
     }
 
@@ -668,7 +755,8 @@ public class LegRuleTests
         var (sets, chosen) = LegRules.SetList(WithLone(), Pair(700, 701) with { On = false });
         Assert.Equal(new[] { "Unchanged", "Plain", "x1.5", "x10" }, sets.ConvertAll(set => set.Label));
         Assert.Equal(1, chosen);
-        Assert.Equal((Lone, ""), (sets[0].Rule.Template, sets[0].Rule.Listed));
+        Assert.Equal((Lone, Lone), (sets[0].Rule.Template, sets[0].Rule.Listed));
+        Assert.Null(LegRules.Fault(sets[0].Rule));
         Assert.Equal((Strong, StrongListed), (sets[2].Rule.Template, sets[2].Rule.Listed));
         Assert.All(sets, set =>
         {
@@ -706,6 +794,92 @@ public class LegRuleTests
         Assert.Equal((Strong, StrongListed), (sets[2].Rule.Template, sets[2].Rule.Listed));
         Assert.Equal(new[] { "Unchanged" }, Labels(WithLone(), Rule(700) with { Template = Lone }));
         Assert.Equal(new[] { "Unchanged" }, Labels(WithLone(), bare with { FamilyTemplate = Gone }));
+    }
+
+    [Fact]
+    public void The_template_without_edits_is_one_choice_whether_the_rule_names_it_for_both_or_nothing_beside_it()
+    {
+        var rows = WithLone();
+        var both = LegRules.Remembering(StrongPair, LegRules.SetList(rows, StrongPair).Sets[0].Rule, rows);
+        Assert.Equal((Lone, Lone, Strong, StrongListed), (both.Template, both.Listed, both.FamilyTemplate, both.FamilyListed));
+        var nothing = both with { Listed = "" };
+        foreach (var rule in new[] { both, nothing })
+        {
+            var (sets, chosen) = LegRules.SetList(rows, rule);
+            Assert.Equal(new[] { "Unchanged", "Plain", "x1.5", "x10" }, sets.ConvertAll(set => set.Label));
+            Assert.Equal(0, chosen);
+            Assert.Equal(Hips, LegRules.Step(sets, chosen, 1)!.Template);
+            Assert.Equal("x1.5", LegRules.BackLabel(rows, rule));
+        }
+    }
+
+    [Fact]
+    public void A_set_whose_template_has_no_edits_and_has_nothing_beside_it_is_named_for_both_and_shows_as_in_use()
+    {
+        var rows = Family().Select(row => row.Id == Hips ? Empty(Hips, row.Name) : row).ToList();
+        var strong = Rule(700) with { Template = Strong };
+        var labels = new[] { "Plain", "x1.5", "x2", "x10" };
+        var (sets, chosen) = LegRules.SetList(rows, strong);
+        Assert.Equal(labels, sets.ConvertAll(set => set.Label));
+        Assert.Equal(1, chosen);
+        Assert.Equal((Hips, Hips), (sets[0].Rule.Template, sets[0].Rule.Listed));
+        Assert.Equal((Strong, ""), (sets[1].Rule.Template, sets[1].Rule.Listed));
+        var plain = LegRules.Remembering(strong, sets[0].Rule, rows);
+        Assert.Equal((Strong, ""), (plain.FamilyTemplate, plain.FamilyListed));
+        foreach (var form in new[] { plain, plain with { Listed = "" } })
+        {
+            var (again, at) = LegRules.SetList(rows, form);
+            Assert.Equal(labels, again.ConvertAll(set => set.Label));
+            Assert.Equal(0, at);
+            Assert.Equal(Strong, LegRules.Step(again, at, 1)!.Template);
+            Assert.Equal("x1.5", LegRules.BackLabel(rows, form));
+        }
+        Assert.Equal("Plain", LegRules.BackLabel(rows, LegRules.Remembering(plain, LegRules.Back(rows, plain)!, rows)));
+    }
+
+    [Fact]
+    public void A_move_between_two_forms_of_one_body_keeps_the_way_back_and_the_sets()
+    {
+        var rows = WithLone();
+        var old = LegRules.Remembering(StrongPair, StrongPair with { Template = Lone, Listed = "" }, rows);
+        var both = LegRules.Remembering(old, old with { Listed = Lone }, rows);
+        Assert.Equal((Strong, StrongListed, Strong, StrongListed), (both.BeforeTemplate, both.BeforeListed, both.FamilyTemplate, both.FamilyListed));
+        Assert.Equal("x1.5", LegRules.BackLabel(rows, both));
+        var nothing = LegRules.Remembering(both, both with { Listed = "" }, rows);
+        Assert.Equal((Strong, StrongListed, Strong, StrongListed), (nothing.BeforeTemplate, nothing.BeforeListed, nothing.FamilyTemplate, nothing.FamilyListed));
+        // with edits the two are different bodies, so the move is a change of templates
+        var edited = LegRules.Remembering(Rule(700), Both(700), rows);
+        Assert.Equal((Hips, ""), (edited.BeforeTemplate, edited.BeforeListed));
+        var back = LegRules.Back(rows, edited)!;
+        Assert.Equal((Hips, ""), (back.Template, back.Listed));
+    }
+
+    [Fact]
+    public void The_two_forms_of_a_template_without_edits_are_two_rules_to_a_saved_setup()
+    {
+        var nothing = Rule(700) with { Template = Lone };
+        var both = nothing with { Listed = Lone };
+        Assert.False(LegRules.Same(nothing, both));
+        Assert.Equal(new[] { "the leg gear rule ticks another template under listed leg gear" }, LegRules.Changes(nothing, both));
+        var (sets, chosen) = LegRules.SetList(WithLone(), nothing);
+        Assert.Equal(0, chosen);
+        Assert.False(LegRules.Same(sets[chosen].Rule, nothing));
+        Assert.True(LegRules.Same(sets[chosen].Rule, both));
+    }
+
+    [Fact]
+    public void The_way_back_to_a_template_without_edits_names_it_for_both_and_is_none_when_that_is_the_body_in_use()
+    {
+        var rows = WithLone();
+        var old = StrongPair with { BeforeTemplate = Lone, BeforeListed = "" };
+        var back = LegRules.Back(rows, old)!;
+        Assert.Equal((Lone, Lone), (back.Template, back.Listed));
+        Assert.Equal("Unchanged", LegRules.BackLabel(rows, old));
+        Assert.Null(LegRules.Back(rows, Rule(700) with { Template = Lone, Listed = Lone, BeforeTemplate = Lone, BeforeListed = "" }));
+        Assert.Null(LegRules.Back(rows, Rule(700) with { Template = Lone, Listed = "", BeforeTemplate = Lone, BeforeListed = Lone }));
+        // with edits, nothing beside the template is another body than the template for both
+        var edited = LegRules.Back(rows, Rule(700) with { Template = Strong, Listed = Strong, BeforeTemplate = Strong, BeforeListed = "" })!;
+        Assert.Equal((Strong, ""), (edited.Template, edited.Listed));
     }
 
     [Fact]
@@ -752,7 +926,7 @@ public class LegRuleTests
         Assert.Equal(new[] { "Unchanged", "Plain", "x1.5", "x10" }, Labels(rows, joined));
         Assert.Equal(-1, LegRules.SetList(rows, joined).Chosen);
         var back = LegRules.Remembering(joined, LegRules.Back(rows, joined)!, rows);
-        Assert.Equal((Lone, "", Strong, StrongListed), (back.Template, back.Listed, back.FamilyTemplate, back.FamilyListed));
+        Assert.Equal((Lone, Lone, Strong, StrongListed), (back.Template, back.Listed, back.FamilyTemplate, back.FamilyListed));
         Assert.Equal(new[] { "Unchanged", "Plain", "x1.5", "x10" }, Labels(rows, back));
     }
 
@@ -830,9 +1004,11 @@ public class LegRuleTests
     [Fact]
     public void Going_to_the_template_without_edits_lets_go_of_the_pair_and_coming_back_lets_go_of_it()
     {
-        var bare = Pair(700) with { Template = Lone, Listed = "" };
-        Assert.Equal(new[] { Hips, Base }.OrderBy(id => id), LegRules.Dropped(Pair(700), bare).OrderBy(id => id));
-        Assert.Equal(new[] { Lone }, LegRules.Dropped(bare, Pair(700)));
+        foreach (var bare in new[] { Pair(700) with { Template = Lone, Listed = "" }, Pair(700) with { Template = Lone, Listed = Lone } })
+        {
+            Assert.Equal(new[] { Hips, Base }.OrderBy(id => id), LegRules.Dropped(Pair(700), bare).OrderBy(id => id));
+            Assert.Equal(new[] { Lone }, LegRules.Dropped(bare, Pair(700)));
+        }
     }
 
     [Fact]
@@ -868,7 +1044,7 @@ public class LegRuleTests
         Assert.Equal(("", "", "", ""), (junk!.BeforeTemplate, junk.BeforeListed, junk.FamilyTemplate, junk.FamilyListed));
         var (twice, twiceError) = LegRules.FromJson(Written($",\"BeforeTemplate\":\"{Strong}\",\"BeforeListed\":\"{Strong}\""));
         Assert.Null(twiceError);
-        Assert.Equal((Strong, ""), (twice!.BeforeTemplate, twice.BeforeListed));
+        Assert.Equal((Strong, Strong), (twice!.BeforeTemplate, twice.BeforeListed));
         Assert.Null(LegRules.Fault(LegRules.Back(WithLone(), twice)!));
     }
 }

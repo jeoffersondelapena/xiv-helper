@@ -409,7 +409,7 @@ internal sealed class HelperWindow : IDisposable
             if (view.Rule is { } rule)
             {
                 var unfit = view.State == LegState.Unfit;
-                var state = LegRules.StateLine(view.State, view.TemplateName ?? "", view.ListedName, view.Unfit);
+                var state = LegRules.StateLine(view.State, view.TemplateName ?? "", view.ListedName, view.Unfit, LegRules.OneTemplate(rule));
                 var on = rule.On;
                 if (M3Widgets.RowSwitch("Switch templates by leg gear", ref on, unfit ? null : state)) watch.SetRule(rule with { On = on });
                 if (unfit) Note("##legsUnfit", state, M3Severity.Warning, FontAwesomeIcon.ExclamationTriangle);
@@ -448,7 +448,8 @@ internal sealed class HelperWindow : IDisposable
             if (fits is null) return;
             var (others, other) = LegRules.Choices(view.Rows, fits, listed: true);
             var names = others.ConvertAll(id => id.Length == 0 ? "Nothing" : Name(id));
-            if (RowCombo("Template under listed leg gear", "Ticked in its place while leg gear from the list is drawn.", ref other, names, "Not in this profile")
+            var swap = LegRules.OneTemplate(fits) ? "The same template, so nothing is switched." : "Ticked in its place while leg gear from the list is drawn.";
+            if (RowCombo("Template under listed leg gear", swap, ref other, names, "Not in this profile")
                 && other >= 0 && other < others.Count)
                 watch.SetRule(fits with { Listed = others[other] });
         }
@@ -488,7 +489,8 @@ internal sealed class HelperWindow : IDisposable
             {
                 flow.Next(M3Widgets.ChipWidth(sets[at].Label));
                 // an id by position would name another choice once the list changes
-                if (M3Widgets.Chip($"##set{sets[at].Rule.Template}{sets[at].Rule.Listed}", sets[at].Label, at == chosen) && at != chosen)
+                // the chip in use still takes a press while the rule is another form of its body
+                if (M3Widgets.Chip($"##set{sets[at].Rule.Template}{sets[at].Rule.Listed}", sets[at].Label, at == chosen) && !LegRules.Same(sets[at].Rule, rule))
                     next = sets[at].Rule;
             }
             ImGui.Unindent(indent);

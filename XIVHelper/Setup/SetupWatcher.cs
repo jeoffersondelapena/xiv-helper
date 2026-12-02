@@ -805,14 +805,18 @@ internal sealed class SetupWatcher : IDisposable
         // noted first: a call that fails is tried again by the next look, not by every frame
         var again = legs != legsSwitchedFor;
         legsSwitchedFor = legs;
-        if (again && switchedFor == listed && switchError is null) return;
+        if (again && switchError is null && LegRules.Settled(live, switchedFor, listed))
+        {
+            switchedFor = listed;
+            return;
+        }
         var code = 0;
         try
         {
             // the row to tick comes first, so that between the two calls a body is on, never none
-            var (tick, untick) = listed ? (ruleListed, (Guid?)ruleTemplate) : (ruleTemplate, ruleListed);
-            if (tick is { } on) code = tickTemplate.InvokeFunc(ruleProfile, on);
-            if (code == 0 && untick is { } off) code = untickTemplate.InvokeFunc(ruleProfile, off);
+            var (tick, untick) = LegRules.Calls(live, listed);
+            if (tick is not null) code = tickTemplate.InvokeFunc(ruleProfile, Guid.Parse(tick));
+            if (code == 0 && untick is not null) code = untickTemplate.InvokeFunc(ruleProfile, Guid.Parse(untick));
             switchError = code == 0 ? null : $"Customize+ answered code {code}";
             switchedFor = code == 0 ? listed : null;
         }
