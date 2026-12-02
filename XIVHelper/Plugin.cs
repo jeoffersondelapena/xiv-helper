@@ -6,6 +6,7 @@ using Dalamud.Game.Chat;
 using Dalamud.Plugin.Services;
 using XIVHelper.Field;
 using XIVHelper.HotbarButton;
+using XIVHelper.Ranks;
 using XIVHelper.Setup;
 
 namespace XIVHelper;
@@ -41,6 +42,8 @@ public sealed class Plugin : IDalamudPlugin
     private readonly HornReentry? horn;
     private readonly StanceWatcher? stance;
     private readonly SetupWatcher? setup;
+    private readonly SettingsStore settings;
+    private readonly RanksWatcher? ranks;
     private readonly HelperWindow? window;
     private int busy;
     private DateTime? reminderShownAt;
@@ -120,6 +123,17 @@ public sealed class Plugin : IDalamudPlugin
             diag?.Write($"setup watch unavailable: {ex.GetType().Name}: {ex.Message}");
             AttentionFile.Set(AttentionPath, "Setup", $"the setup indicator could not be set up at {DateTime.Now:HH:mm} ({ex.GetType().Name}: {ex.Message}); changed mods or Customize+ edits are not shown in the info bar");
         }
+        settings = new SettingsStore(Path.Combine(pluginInterface.ConfigDirectory.FullName, SettingsFile.FileName), diag is null ? null : diag.Write);
+        try
+        {
+            ranks = new RanksWatcher(pluginInterface, dtrBar, clientState, data, settings, diag is null ? null : diag.Write);
+        }
+        catch (Exception ex)
+        {
+            // its page says so; nothing else leans on it
+            log.Error(ex, "the job rankings could not be set up");
+            diag?.Write($"job rankings unavailable: {ex.GetType().Name}: {ex.Message}");
+        }
 
         clientState.Login += OnLogin;
         clientState.TerritoryChanged += OnTerritoryChanged;
@@ -142,6 +156,7 @@ public sealed class Plugin : IDalamudPlugin
         {
             window = MakeWindow();
             if (setup is not null) setup.OpenWindow = window.OpenSetup;
+            if (ranks is not null) ranks.OpenWindow = window.OpenRanks;
             pluginInterface.UiBuilder.Draw += window.Draw;
             pluginInterface.UiBuilder.OpenMainUi += window.Open;
             AttentionFile.Set(AttentionPath, "Window", null);
@@ -162,7 +177,7 @@ public sealed class Plugin : IDalamudPlugin
 
     // not inlined: a missing library file then fails inside the caller's try
     [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
-    private HelperWindow MakeWindow() => new(pluginInterface, rsrButton, setup, log, diag is null ? null : diag.Write, commands.ProcessCommand);
+    private HelperWindow MakeWindow() => new(pluginInterface, rsrButton, setup, ranks, settings, log, diag is null ? null : diag.Write, commands.ProcessCommand);
 
     public void Dispose()
     {
@@ -183,6 +198,8 @@ public sealed class Plugin : IDalamudPlugin
         catch (Exception ex) { log.Error(ex, "the window did not unload cleanly"); }
         try { setup?.Dispose(); }
         catch (Exception ex) { log.Error(ex, "the setup watch did not unload cleanly"); }
+        try { ranks?.Dispose(); }
+        catch (Exception ex) { log.Error(ex, "the job rankings did not unload cleanly"); }
         rsrButton?.Dispose();
         RsrState.ZoneUse = null;
         frameWatch?.Dispose();
@@ -324,6 +341,8 @@ public sealed class Plugin : IDalamudPlugin
         horn?.Tick(now);
         stance?.Tick(now);
         setup?.Tick(now);
+        settings.Follow(now);
+        ranks?.Tick(now);
         if ((now - lastReminderCheck).TotalSeconds < 60 || loginAt is not null || !clientState.IsLoggedIn)
             return;
         lastReminderCheck = now;

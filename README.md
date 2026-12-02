@@ -6,7 +6,7 @@ Renamed from Overlay Doctor on 2026-09-29: it now fronts the overlays, the Mac-s
 One in-game command that brings the ACT overlay stack back and relays the Mac's notes: `/helper`.
 
 ```
-/helper                the plugin's window: the RSR hotbar button to drag out, the character's setup with Save and Forget, and its leg gear rule
+/helper                the plugin's window: the RSR hotbar button to drag out, the job rankings, the character's setup with Save and Forget, its leg gear rule, and the order of these pages
 /helper overlays       how the IINACT parser and the Browsingway renderer are right now
 /helper overlays fix   restart whichever of the two is unwell, or load one that is missing (was /helper fix, then /helper overlays, until 2026-11-18)
 /helper horn           re-entry into South or North Horn after its timer: off, on, now [north] (go in from Phantom Village at once), or the state
@@ -41,8 +41,8 @@ written, since they need a game patch.
 
 ## The window
 
-`/helper` opens one resizable window with a sidebar on the left and a page for each part: "Rotation button" under
-"Combat", "Setup" and "Body by leg gear" under "Look". The foot of the sidebar repeats the info bar's word for the
+`/helper` opens one resizable window with a sidebar on the left and a page for each part: "Rotation button" and
+"Job rankings" under "Combat", "Setup" and "Body by leg gear" under "Look", "Settings" under "Window". The foot of the sidebar repeats the info bar's word for the
 setup ("No setup saved" where the bar has no entry) and opens the Setup page; that page's entry carries a "!" while
 the setup has changed and a "?" while a part could not be read. A click on the info bar entry opens the window on the
 Setup page. In a narrow window the sidebar shrinks to its icons.
@@ -61,6 +61,32 @@ paragraphs. If the library cannot be loaded, the rest of the plugin is meant to 
 and an attention note saying so (not tried). The window ran in the game on 2026-12-01, first as
 one scrolling column of cards and then with the sidebar, and drew as meant on all three pages (screenshots); the
 dropdown lists, the hold button and the questions were not tried in that run.
+
+**The order of the pages.** The "Settings" page lists the pages from the top down, each with an arrow up and an arrow
+down, and "Put back" for the order the plugin comes with. A press is written at once to `settings.json` in the config
+folder (`Pages`: the page ids in order) and the sidebar follows in the next frame. The library takes its pages in the
+order they are added and has no call to move one, so the plugin puts the library's own list of pages (the private
+`_pages` of `M3ShellWindow`, version 7.5.8.7) in the new order between two frames. A window made anew would have
+needed nothing private, but Dalamud fades a new window in and plays its opening sound, and the question window would
+lose the window it belongs to. Should a later version of the library keep its pages elsewhere, the page says that the
+sidebar follows after a reload of the plugin, where the pages are added in the saved order. The first page is
+the one the window opens on after the plugin loads. It is also where a click on the window's title goes: the title is
+the library's button for the first page, and its tooltip names that page ("Rotation button" in the default order), not
+the plugin. The sidebar prints a section's name wherever the section changes, so pages of one section that are moved
+apart get the name twice. A page a later build adds follows the saved ones, and an id the build does not know is
+passed over. Every game window looks at the file every five seconds, and a change is made on what the file holds at
+that moment, so a second window does not write an older order back. The file is written beside itself (a draft per
+game window) and moved into place, so the other window never reads half of it; a move the other window's read holds
+up is tried three times (the hold-up itself is taken from how Windows shares files and was not tried under Wine).
+What goes wrong with the file is said on the page, each case in its own words. A file whose text cannot be read: the
+defaults are in use and the next change replaces it. A file that cannot be opened: the defaults are in use, a change
+made meanwhile stays in memory and is not written, since the file may hold an order worth keeping, and the file is
+tried again every five seconds. A change that cannot be written: it stays in use and goes to the file with the next
+change that can. The order, the moves and the file are in
+`HelperSettings.cs` (tested: among others a run of 600 random presses, checked against the file as a window opened
+later reads it, two windows on one file, and a file that is broken, closed to reading or in a folder closed to
+writing). A test reads the shipped library's metadata and fails when `_pages` is gone or no longer a list of pages.
+Built on 2026-12-03 and not yet seen in the game: the page, and the sidebar taking a new order.
 
 ## The RSR hotbar button
 
@@ -499,3 +525,94 @@ Customize+'s answer (`legs: model N drawn (listed), rows set for it (leg gear ch
 loaded, every change made in the window and every row let go of (`legs: template <id> unticked, the rule no longer
 names it (code 0)`).
 (2026-12-01)
+
+## Job rankings
+
+The "Job rankings" page lists the jobs by damage as the statistics page of [FF Logs](https://www.fflogs.com) ranks
+them, and an info bar entry names the two best of each role.
+
+FF Logs gives its pages to browsers only: a request from a program is answered with a check for a human (HTTP 403 for
+the statistics page, for the table it loads and for the API's documentation, 2026-12-02), and getting past that check
+is not something this plugin does. The site's API (v2) has the best parses of each job but not this table. So the
+plugin fetches nothing. It reads `job-ranks.json` from its config folder: when it loads, at every login, and within
+five seconds of the file changing.
+
+**Making the file.** Open the statistics page in a browser, set its filters, and run this in the browser's console.
+It puts the file's text on the clipboard; save that as `job-ranks.json` in the plugin's config folder.
+
+```js
+(() => {
+  const text = e => e ? e.textContent.trim().replace(/\s+/g, ' ') : '';
+  const number = e => Number(text(e).replace(/,/g, ''));
+  const pick = key => text(document.getElementById(`filter-${key}-text`));
+  const table = document.querySelector('table.summary-table');
+  const max = [...table.querySelectorAll('thead th')].map(text).indexOf('Max');
+  const jobs = [...table.querySelectorAll('tbody tr')].map(row => {
+    const cells = [...row.querySelectorAll('td')];
+    const job = { Job: text(cells[0]), Score: number(row.querySelector('td.primary')) };
+    if (max >= 0 && number(cells[max]) > 0) job.Max = number(cells[max]);
+    return job;
+  });
+  if (!jobs.length || jobs.some(job => !job.Job || !(job.Score > 0)))
+    throw new Error('the table did not read as expected; nothing was copied');
+  const metric = text(document.querySelector('#dps-type-selector a.selected')).replace('Rank by ', '');
+  const view = [metric, ...['boss', 'dataset', 'sample', 'region', 'aggregate'].map(pick)].filter(Boolean).join(', ');
+  copy(JSON.stringify({
+    Version: 1, Source: location.href, Title: `${text(document.querySelector('.zone-name'))} (${pick('difficulty')})`,
+    View: view, Read: new Date().toISOString(), Jobs: jobs,
+  }, null, 2));
+})()
+```
+
+The numbers are the page's own. "Score" is the column the page sorts by: with "All Percentiles" chosen that is the
+75th percentile, the upper edge of each job's box in the chart (read in the page's script, 2026-12-02). "Max" is the
+page's highest number for the job and may be left out. `View` holds the filters as the page words them and `Read` the
+moment of the reading, in UTC (a time without `Z` or an offset is taken as UTC too). The script stops without copying
+anything when a job has no name or no score above zero, so a page laid out differently does not give a file of zeros.
+It ran on the live page on 2026-12-02, and the plugin's own code read what it made. The file looks like this (numbers
+made up):
+
+```json
+{
+  "Version": 1,
+  "Source": "https://www.fflogs.com/zone/statistics/73?class=Any&dpstype=pdps",
+  "Title": "AAC Heavyweight (Savage)",
+  "View": "aDPS, All Bosses, All Percentiles, Over a Range of 2 Weeks",
+  "Read": "2026-12-02T15:40:26.253Z",
+  "Jobs": [
+    { "Job": "Viper", "Score": 90.5, "Max": 95.25 },
+    { "Job": "Dark Knight", "Score": 60.75 }
+  ]
+}
+```
+
+A file that cannot be trusted is not used at all, and the page says why: no jobs, no time of reading, a job named
+twice or not at all, a job without a score, no format number or another one. Half a list would rank the wrong jobs
+first. While the file cannot be read it is read again every five seconds, also when its time on disk has not moved (a
+file caught half written), and the reason goes to the log once.
+
+**The page.** "Best of each role" names the first two DPS, tanks and healers. "All jobs" is the whole list from the
+highest score down: the place among all jobs, the job, its role with its place in the role, the score and the max.
+"Where the numbers are from" gives the raid, the filters, the day of the reading with its age, and a button that opens
+the page in the computer's browser (only a web address is handed over). A reading of fourteen days or more gets a
+warning, since the page covers two weeks. "Info bar" holds the entry's switch and its style.
+
+**The info bar entry.** `D:VPR|BLM, T:DRK|PLD, H:SGE|WHM`: for DPS, tanks and healers the best job, then the second.
+The other style drops the letters and colours each pair by its role, red for DPS, blue for tanks and green for healers
+(UIColor rows 539, 526 and 570, each one colour on every theme): `VPR|BLM DRK|PLD SGE|WHM`, eight characters shorter.
+A role with one job names one, a role with none is left out, and without any job of the game there is no entry. The
+tooltip names the raid, the day of the reading and its age. A click opens the window on the page. The switch and the
+style are kept in `settings.json` (`RanksInBar`, `RanksBar`), so every game window follows.
+
+Jobs are matched by name however it is spaced ("Dark Knight", "DarkKnight"). Roles and three-letter names come from
+the game's own job table, read in English whatever the client's language, so a job the file names and the game does
+not list is shown without a role and counts for none. Jobs of one score keep the file's order.
+
+The ranking, the entry's text and the checks on the file are in `JobRanks.cs` (tested: one test makes 400 random lists
+and compares the entry, the window's lines and every row's place with places worked out from the scores alone).
+`RanksReader.cs` follows the file and says what the entry is (tested on files in a folder: a file that turns up,
+changes, breaks, is mended or goes, a login, the switch and the style, and a run of 300 random states). `RanksWatcher.cs`
+(the game's job table, the login, the entry itself) and the drawing of the page run only in the game. Each load of the
+file, each change of the entry's text, its hiding and each click on it goes to the diagnostic log (`ranks: 21 jobs
+read on 2 Dec 2026 (login); bar D:VPR|BLM, ...`). Built on 2026-12-03 and not yet seen in the game.
+(2026-12-03)

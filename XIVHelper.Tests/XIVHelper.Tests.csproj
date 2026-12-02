@@ -25,6 +25,9 @@
 		<Compile Include="..\XIVHelper\Field\StanceMachine.cs" Link="StanceMachine.cs" />
 		<Compile Include="..\XIVHelper\Setup\SetupWatch.cs" Link="SetupWatch.cs" />
 		<Compile Include="..\XIVHelper\Setup\LegRule.cs" Link="LegRule.cs" />
+		<Compile Include="..\XIVHelper\Ranks\JobRanks.cs" Link="JobRanks.cs" />
+		<Compile Include="..\XIVHelper\Ranks\RanksReader.cs" Link="RanksReader.cs" />
+		<Compile Include="..\XIVHelper\HelperSettings.cs" Link="HelperSettings.cs" />
 	</ItemGroup>
 
 	<ItemGroup>

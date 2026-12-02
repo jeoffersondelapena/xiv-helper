@@ -1,0 +1,398 @@
+using XIVHelper.Ranks;
+using Xunit;
+
+namespace XIVHelper.Tests;
+
+public sealed class HelperSettingsTests : IDisposable
+{
+    private static readonly IReadOnlyList<string> Default = SettingsFile.DefaultOrder;
+
+    private readonly string folder = Path.Combine(Path.GetTempPath(), "xivhelper-settings-" + Guid.NewGuid().ToString("N"));
+    private readonly DateTime start = new(2026, 12, 2, 10, 0, 0, DateTimeKind.Utc);
+    private int writes;
+
+    private string FilePath => Path.Combine(folder, SettingsFile.FileName);
+
+    public void Dispose()
+    {
+        if (Directory.Exists(folder)) Directory.Delete(folder, true);
+    }
+
+    // for a write another store must notice: a time of its own, whatever the disk makes of two quick writes
+    private void Stamp() => File.SetLastWriteTimeUtc(FilePath, start.AddSeconds(++writes));
+
+    private void Write(string text)
+    {
+        Directory.CreateDirectory(folder);
+        File.WriteAllText(FilePath, text);
+        Stamp();
+    }
+
+    // a press on an arrow of the settings page
+    private static void Move(SettingsStore store, string id, int step)
+    {
+        if (SettingsFile.Moved(store.PageOrder, id, step) is { } order) store.Change(current => current with { Pages = order }, "moved");
+    }
+
+    [Fact]
+    public void Every_page_is_listed_once_and_the_default_order_keeps_sections_together()
+    {
+        Assert.Equal(new[] { "button", "ranks", "setup", "legs", "settings" }, Default);
+        Assert.Equal(Default.Count, Default.Distinct().Count());
+        var sections = SettingsFile.Pages.Select(page => page.Section).ToList();
+        // a section's name shows wherever the section changes
+        Assert.Equal(sections.Distinct().Count(), sections.Where((section, at) => at == 0 || sections[at - 1] != section).Count());
+        Assert.All(SettingsFile.Pages, page => Assert.True(page.Label.Length > 0 && page.Section.Length > 0));
+    }
+
+    [Fact]
+    public void Without_a_file_the_pages_stand_in_the_default_order()
+    {
+        var store = new SettingsStore(FilePath);
+        Assert.Equal(Default, store.PageOrder);
+        Assert.Null(store.Error);
+        Assert.True(store.Current.RanksInBar);
+        Assert.Equal(BarStyle.Letters, store.Current.RanksBar);
+        Assert.False(File.Exists(FilePath));
+    }
+
+    [Fact]
+    public void A_saved_order_is_kept_and_what_it_does_not_name_follows_in_the_default_order()
+    {
+        Assert.Equal(new[] { "legs", "button", "ranks", "setup", "settings" }, SettingsFile.Order(new[] { "legs" }, Default));
+        Assert.Equal(new[] { "settings", "legs", "setup", "ranks", "button" }, SettingsFile.Order(new[] { "settings", "legs", "setup", "ranks", "button" }, Default));
+        // a page of another build, a page named twice and a hole in the list
+        Assert.Equal(new[] { "setup", "button", "ranks", "legs", "settings" }, SettingsFile.Order(new[] { "gone", "setup", "setup", null!, "button" }, Default));
+        Assert.Equal(Default, SettingsFile.Order(null, Default));
+        Assert.Equal(Default, SettingsFile.Order(Array.Empty<string>(), Default));
+    }
+
+    [Fact]
+    public void A_page_moves_one_step_and_stops_at_the_ends()
+    {
+        Assert.Equal(new[] { "ranks", "button", "setup", "legs", "settings" }, SettingsFile.Moved(Default, "ranks", -1));
+        Assert.Equal(new[] { "button", "setup", "ranks", "legs", "settings" }, SettingsFile.Moved(Default, "ranks", 1));
+        Assert.Equal(new[] { "button", "ranks", "setup", "settings", "legs" }, SettingsFile.Moved(Default, "settings", -1));
+        Assert.Null(SettingsFile.Moved(Default, "button", -1));
+        Assert.Null(SettingsFile.Moved(Default, "settings", 1));
+        Assert.Null(SettingsFile.Moved(Default, "gone", 1));
+        Assert.Null(SettingsFile.Moved(Default, "ranks", 0));
+        // the list handed in is left as it was
+        Assert.Equal(new[] { "button", "ranks", "setup", "legs", "settings" }, Default);
+    }
+
+    [Fact]
+    public void A_list_of_pages_is_put_in_an_order_only_when_it_holds_exactly_those_pages()
+    {
+        var pages = new List<(string Id, int Made)> { ("button", 1), ("ranks", 2), ("setup", 3), ("legs", 4), ("settings", 5) };
+        Assert.True(SettingsFile.Sort(pages, page => page.Id, new[] { "legs", "settings", "button", "setup", "ranks" }));
+        Assert.Equal(new[] { ("legs", 4), ("settings", 5), ("button", 1), ("setup", 3), ("ranks", 2) }, pages);
+        Assert.True(SettingsFile.Sort(pages, page => page.Id, Default));
+        Assert.Equal(new[] { 1, 2, 3, 4, 5 }, pages.Select(page => page.Made));
+
+        // a page short, a page too many, a page twice, an id from elsewhere: the list stays as it is
+        var before = pages.ToList();
+        Assert.False(SettingsFile.Sort(pages, page => page.Id, new[] { "legs", "settings", "button", "setup" }));
+        Assert.False(SettingsFile.Sort(pages, page => page.Id, new[] { "legs", "settings", "button", "setup", "ranks", "more" }));
+        Assert.False(SettingsFile.Sort(pages, page => page.Id, new[] { "legs", "legs", "button", "setup", "ranks" }));
+        Assert.False(SettingsFile.Sort(pages, page => page.Id, new[] { "legs", "settings", "button", "setup", "other" }));
+        var twice = new List<(string Id, int Made)> { ("button", 1), ("button", 2) };
+        Assert.False(SettingsFile.Sort(twice, page => page.Id, new[] { "button", "ranks" }));
+        Assert.Equal(before, pages);
+    }
+
+    [Fact]
+    public void Whatever_order_is_saved_the_sidebars_list_ends_up_in_it()
+    {
+        var random = new Random(20261203);
+        var sidebar = Default.Select((id, at) => (Id: id, Made: at)).ToList();
+        for (var step = 0; step < 300; step++)
+        {
+            var order = Default.OrderBy(_ => random.Next()).ToList();
+            Assert.True(SettingsFile.Sort(sidebar, page => page.Id, order));
+            Assert.Equal(order, sidebar.Select(page => page.Id));
+            // the pages themselves are the ones that were there
+            Assert.Equal(Default.Select((id, at) => (id, at)).OrderBy(page => page.id), sidebar.OrderBy(page => page.Id));
+        }
+    }
+
+    [Fact]
+    public void A_move_is_written_and_a_window_opened_later_shows_it()
+    {
+        var store = new SettingsStore(FilePath);
+        var raised = 0;
+        store.Changed += () => raised++;
+        Move(store, "legs", -1);
+        Move(store, "legs", -1);
+        Move(store, "legs", -1);
+        Assert.Equal(new[] { "legs", "button", "ranks", "setup", "settings" }, store.PageOrder);
+        Assert.Equal(3, raised);
+        Assert.Equal(store.PageOrder, new SettingsStore(FilePath).PageOrder);
+        // the draft a write goes through is not left beside the file
+        Assert.Equal(new[] { FilePath }, Directory.GetFiles(folder));
+    }
+
+    [Fact]
+    public void A_store_does_not_read_its_own_writes_back()
+    {
+        var said = new List<string>();
+        var store = new SettingsStore(FilePath, said.Add);
+        Move(store, "legs", -1);
+        Move(store, "legs", -1);
+        store.Change(current => current with { RanksInBar = false }, "off");
+        store.Follow(start.AddHours(1));
+        store.Follow(start.AddHours(2));
+        Assert.Equal(new[] { "settings: moved", "settings: moved", "settings: off" }, said.Skip(1));
+        Assert.StartsWith("settings: pages button, ranks, setup, legs, settings; ranks in the bar on, Letters (at load)", said[0]);
+        // another writer is read before the next change, and said
+        File.WriteAllText(FilePath, SettingsFile.ToJson(new HelperSettings { Pages = new List<string> { "settings" } }));
+        Stamp();
+        store.Change(current => current with { RanksBar = BarStyle.Colours }, "style");
+        Assert.Equal("settings: pages settings, button, ranks, setup, legs; ranks in the bar on, Letters (before a change)", said[^2]);
+        Assert.Equal("settings: style", said[^1]);
+        Assert.Equal(new[] { "settings", "button", "ranks", "setup", "legs" }, store.PageOrder);
+        Assert.Equal(BarStyle.Colours, new SettingsStore(FilePath).Current.RanksBar);
+    }
+
+    [Fact]
+    public void Whatever_is_pressed_the_sidebar_holds_every_page_once_in_the_order_the_presses_give()
+    {
+        var random = new Random(20261202);
+        var store = new SettingsStore(FilePath);
+        var expected = Default.ToList();
+        var (moved, stayed, reset) = (0, 0, 0);
+        for (var step = 0; step < 600; step++)
+        {
+            if (random.Next(40) == 0)
+            {
+                store.Change(current => current with { Pages = SettingsFile.DefaultOrder.ToList() }, "put back");
+                expected = Default.ToList();
+                reset++;
+            }
+            else
+            {
+                var id = Default[random.Next(Default.Count)];
+                var direction = random.Next(2) == 0 ? -1 : 1;
+                var (at, to) = (expected.IndexOf(id), expected.IndexOf(id) + direction);
+                if (to >= 0 && to < expected.Count)
+                {
+                    (expected[at], expected[to]) = (expected[to], expected[at]);
+                    moved++;
+                }
+                else stayed++;
+                Move(store, id, direction);
+            }
+            Assert.Equal(expected, store.PageOrder);
+            Assert.Equal(Default.OrderBy(id => id), store.PageOrder.OrderBy(id => id));
+            if (step % 25 == 0) Assert.Equal(expected, new SettingsStore(FilePath).PageOrder);
+        }
+        Assert.Equal(expected, new SettingsStore(FilePath).PageOrder);
+        Assert.True(moved > 300 && stayed > 50 && reset > 5, $"{moved} moves, {stayed} at an end, {reset} put back");
+    }
+
+    [Fact]
+    public void A_second_game_window_keeps_what_the_first_one_changed()
+    {
+        var first = new SettingsStore(FilePath);
+        var second = new SettingsStore(FilePath);
+        Move(first, "legs", -1);
+        Stamp();
+        // the second window still holds the default order in memory
+        second.Change(current => current with { RanksBar = BarStyle.Colours }, "style");
+        var fresh = new SettingsStore(FilePath);
+        Assert.Equal(new[] { "button", "ranks", "legs", "setup", "settings" }, fresh.PageOrder);
+        Assert.Equal(BarStyle.Colours, fresh.Current.RanksBar);
+        Assert.Equal(fresh.PageOrder, second.PageOrder);
+    }
+
+    [Fact]
+    public void A_window_follows_the_file_a_few_seconds_after_it_changes()
+    {
+        var first = new SettingsStore(FilePath);
+        var second = new SettingsStore(FilePath);
+        var raised = 0;
+        second.Changed += () => raised++;
+        var now = start.AddHours(1);
+        second.Follow(now);
+        Move(first, "settings", -1);
+        Stamp();
+        // asked again too soon: the file is not looked at
+        second.Follow(now.AddSeconds(SettingsStore.FollowSeconds - 1));
+        Assert.Equal(0, raised);
+        Assert.Equal(Default, second.PageOrder);
+        second.Follow(now.AddSeconds(SettingsStore.FollowSeconds));
+        Assert.Equal(1, raised);
+        Assert.Equal(new[] { "button", "ranks", "setup", "settings", "legs" }, second.PageOrder);
+        // unchanged since: nothing to say
+        second.Follow(now.AddSeconds(SettingsStore.FollowSeconds * 2));
+        Assert.Equal(1, raised);
+        // taken away by hand: back to the default
+        File.Delete(FilePath);
+        second.Follow(now.AddSeconds(SettingsStore.FollowSeconds * 3));
+        Assert.Equal(2, raised);
+        Assert.Equal(Default, second.PageOrder);
+    }
+
+    [Fact]
+    public void A_file_that_cannot_be_read_is_said_and_replaced_by_the_next_change()
+    {
+        Write("{ \"Version\": 1, \"Pages\": [\"legs\"");
+        var store = new SettingsStore(FilePath);
+        Assert.StartsWith("the settings could not be read (", store.Error);
+        Assert.EndsWith("); the defaults are in use, and a change here replaces the file", store.Error);
+        Assert.Equal(Default, store.PageOrder);
+        Move(store, "legs", -1);
+        Assert.Null(store.Error);
+        var fresh = new SettingsStore(FilePath);
+        Assert.Null(fresh.Error);
+        Assert.Equal(new[] { "button", "ranks", "legs", "setup", "settings" }, fresh.PageOrder);
+    }
+
+    [Fact]
+    public void While_a_file_stays_broken_it_is_read_again_and_nothing_is_said_twice()
+    {
+        var said = new List<string>();
+        Write("{ \"Version\": 1, \"Pages\": [\"legs\"");
+        var broken = File.GetLastWriteTimeUtc(FilePath);
+        var store = new SettingsStore(FilePath, said.Add);
+        var raised = 0;
+        store.Changed += () => raised++;
+        var now = start.AddHours(1);
+        for (var look = 1; look <= 4; look++) store.Follow(now.AddSeconds(SettingsStore.FollowSeconds * look));
+        Assert.Equal(0, raised);
+        Assert.Single(said);
+        // mended by hand without the file's time moving on
+        File.WriteAllText(FilePath, SettingsFile.ToJson(new HelperSettings { Pages = new List<string> { "legs" } }));
+        File.SetLastWriteTimeUtc(FilePath, broken);
+        store.Follow(now.AddSeconds(SettingsStore.FollowSeconds * 5));
+        Assert.Equal(1, raised);
+        Assert.Null(store.Error);
+        Assert.Equal(new[] { "legs", "button", "ranks", "setup", "settings" }, store.PageOrder);
+        Assert.EndsWith("(read again after a failure)", said[^1]);
+    }
+
+    [Fact]
+    public void A_file_that_cannot_be_opened_is_not_written_over()
+    {
+        Write(SettingsFile.ToJson(new HelperSettings { Pages = new List<string> { "legs", "setup" }, RanksInBar = false }));
+        var kept = File.ReadAllText(FilePath);
+        File.SetUnixFileMode(FilePath, UnixFileMode.None);
+        try
+        {
+            var store = new SettingsStore(FilePath);
+            Assert.StartsWith("the settings could not be opened (", store.Error);
+            Assert.EndsWith("a change made meanwhile is not saved", store.Error);
+            Assert.Equal(Default, store.PageOrder);
+            var raised = 0;
+            store.Changed += () => raised++;
+            Move(store, "ranks", -1);
+            // in use in this window, and said to be unsaved
+            Assert.Equal(new[] { "ranks", "button", "setup", "legs", "settings" }, store.PageOrder);
+            Assert.StartsWith("the settings could not be opened (", store.Error);
+            Assert.Equal(1, raised);
+            File.SetUnixFileMode(FilePath, UnixFileMode.UserRead | UnixFileMode.UserWrite);
+            Assert.Equal(kept, File.ReadAllText(FilePath));
+            // once it opens, what it held all along is in use
+            store.Follow(start.AddHours(1));
+            Assert.Null(store.Error);
+            Assert.Equal(new[] { "legs", "setup", "button", "ranks", "settings" }, store.PageOrder);
+            Assert.False(store.Current.RanksInBar);
+            Assert.Equal(2, raised);
+        }
+        finally
+        {
+            File.SetUnixFileMode(FilePath, UnixFileMode.UserRead | UnixFileMode.UserWrite);
+        }
+    }
+
+    [Fact]
+    public void A_change_that_cannot_be_written_stays_in_use_and_is_written_with_the_next_one()
+    {
+        var store = new SettingsStore(FilePath);
+        Move(store, "legs", -1);
+        var open = File.GetUnixFileMode(folder);
+        File.SetUnixFileMode(folder, UnixFileMode.UserRead | UnixFileMode.UserExecute);
+        try
+        {
+            Move(store, "legs", -1);
+            Assert.StartsWith("the settings could not be written (", store.Error);
+            Assert.EndsWith("); the change lasts until the plugin unloads", store.Error);
+            Assert.Equal(new[] { "button", "legs", "ranks", "setup", "settings" }, store.PageOrder);
+            // the file still holds the first move only, and a look at it does not undo the second
+            Assert.Equal(new[] { "button", "ranks", "legs", "setup", "settings" }, new SettingsStore(FilePath).PageOrder);
+            var raised = 0;
+            store.Changed += () => raised++;
+            store.Follow(start.AddHours(1));
+            store.Follow(start.AddHours(2));
+            Assert.Equal(0, raised);
+            Assert.Equal(new[] { "button", "legs", "ranks", "setup", "settings" }, store.PageOrder);
+        }
+        finally
+        {
+            File.SetUnixFileMode(folder, open);
+        }
+        store.Change(current => current with { RanksInBar = false }, "off");
+        Assert.Null(store.Error);
+        var fresh = new SettingsStore(FilePath);
+        Assert.Equal(new[] { "button", "legs", "ranks", "setup", "settings" }, fresh.PageOrder);
+        Assert.False(fresh.Current.RanksInBar);
+        Assert.Equal(new[] { FilePath }, Directory.GetFiles(folder));
+    }
+
+    [Fact]
+    public void Each_trouble_with_the_file_has_its_own_words_without_a_doubled_full_stop()
+    {
+        Assert.Equal("the settings could not be read (bad json); the defaults are in use, and a change here replaces the file", SettingsFile.Broken("bad json."));
+        Assert.Equal("the settings could not be opened (in use); the defaults are in use until they can be, and a change made meanwhile is not saved",
+            SettingsFile.Unseen("in use."));
+        Assert.Equal("the settings could not be written (denied); the change lasts until the plugin unloads", SettingsFile.Unwritten("denied."));
+    }
+
+    [Fact]
+    public void A_file_of_another_format_or_with_an_unknown_style_is_turned_down()
+    {
+        Assert.Equal("it is format 2, this build reads 1", SettingsFile.FromJson("{ \"Version\": 2 }").Error);
+        Assert.Equal("the file is empty", SettingsFile.FromJson("null").Error);
+        Assert.NotNull(SettingsFile.FromJson("{ \"Version\": 1, \"RanksBar\": \"Sparkles\" }").Error);
+        Assert.Equal("its info bar style is none this build knows", SettingsFile.FromJson("{ \"Version\": 1, \"RanksBar\": 7 }").Error);
+        Assert.NotNull(SettingsFile.FromJson("no json").Error);
+    }
+
+    [Fact]
+    public void The_file_reads_as_written_with_the_style_as_a_word()
+    {
+        var text = SettingsFile.ToJson(new HelperSettings { Pages = new List<string> { "legs", "setup" }, RanksInBar = false, RanksBar = BarStyle.Colours });
+        Assert.Contains("\"RanksBar\": \"Colours\"", text);
+        var (read, error) = SettingsFile.FromJson(text);
+        Assert.Null(error);
+        Assert.Equal((false, BarStyle.Colours), (read!.RanksInBar, read.RanksBar));
+        Assert.Equal(new[] { "legs", "setup" }, read.Pages);
+        // a file of this shape written by hand, with the list left out
+        var (bare, bareError) = SettingsFile.FromJson("{ \"Version\": 1, \"Pages\": null, \"RanksBar\": \"Letters\" }");
+        Assert.Null(bareError);
+        Assert.Empty(bare!.Pages);
+        Assert.True(bare.RanksInBar);
+    }
+
+    [Fact]
+    public void A_build_with_a_new_page_shows_it_after_the_saved_ones()
+    {
+        // saved by a build that had three pages
+        Write("{ \"Version\": 1, \"Pages\": [\"legs\", \"setup\", \"button\"] }");
+        var store = new SettingsStore(FilePath);
+        Assert.Null(store.Error);
+        Assert.Equal(new[] { "legs", "setup", "button", "ranks", "settings" }, store.PageOrder);
+    }
+
+    [Fact]
+    public void The_switch_and_the_style_are_kept_apart_from_the_order()
+    {
+        var store = new SettingsStore(FilePath);
+        Move(store, "ranks", -1);
+        store.Change(current => current with { RanksInBar = false }, "off");
+        store.Change(current => current with { RanksBar = BarStyle.Colours }, "colours");
+        var fresh = new SettingsStore(FilePath);
+        Assert.Equal((false, BarStyle.Colours), (fresh.Current.RanksInBar, fresh.Current.RanksBar));
+        Assert.Equal(new[] { "ranks", "button", "setup", "legs", "settings" }, fresh.PageOrder);
+    }
+}

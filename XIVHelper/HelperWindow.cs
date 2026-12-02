@@ -1,4 +1,5 @@
 using System.Numerics;
+using System.Reflection;
 using Dalamud.Bindings.ImGui;
 using Dalamud.Interface;
 using Dalamud.Interface.Utility;
@@ -7,6 +8,7 @@ using Dalamud.Plugin;
 using Dalamud.Plugin.Services;
 using RebornMaterial;
 using XIVHelper.HotbarButton;
+using XIVHelper.Ranks;
 using XIVHelper.Setup;
 
 namespace XIVHelper;
@@ -27,15 +29,21 @@ internal sealed class HelperWindow : IDisposable
     private readonly Main main;
     private readonly Asking asking;
     private readonly RsrButton? rsrButton;
+    private readonly SettingsStore settings;
     private readonly IPluginLog log;
+    private readonly Action<string>? diag;
+    private bool orderChanged;
+    private string? stuckSaid;
     private bool frameFailed;
 
     /// <param name="run">Sends a chat command; false when no plugin took it.</param>
-    public HelperWindow(IDalamudPluginInterface pluginInterface, RsrButton? rsrButton, SetupWatcher? setup, IPluginLog log, Action<string>? diag,
-                        Func<string, bool>? run = null)
+    public HelperWindow(IDalamudPluginInterface pluginInterface, RsrButton? rsrButton, SetupWatcher? setup, RanksWatcher? ranks, SettingsStore settings,
+                        IPluginLog log, Action<string>? diag, Func<string, bool>? run = null)
     {
         this.rsrButton = rsrButton;
+        this.settings = settings;
         this.log = log;
+        this.diag = diag;
         try
         {
             // the size GatherBuddy Reborn draws the library's components at
@@ -44,7 +52,7 @@ internal sealed class HelperWindow : IDisposable
             M3Brand.Name = Product;
             M3Brand.FallbackIcon = FontAwesomeIcon.LifeRing;
             asking = new Asking(setup, log, diag);
-            main = new Main(rsrButton, setup, asking, command =>
+            main = new Main(rsrButton, setup, ranks, settings, asking, settings.PageOrder, command =>
             {
                 var taken = run?.Invoke(command) ?? false;
                 diag?.Invoke($"window: {command} sent ({(taken ? "taken" : "no plugin took it")})");
@@ -55,6 +63,7 @@ internal sealed class HelperWindow : IDisposable
             asking.MainOpen = () => main.IsOpen && !main.IsMinimized && main.OnSetup;
             windows.AddWindow(main);
             windows.AddWindow(asking);
+            settings.Changed += OnSettings;
         }
         catch
         {
@@ -65,6 +74,7 @@ internal sealed class HelperWindow : IDisposable
 
     public void Dispose()
     {
+        settings.Changed -= OnSettings;
         windows.RemoveAllWindows();
         M3.Dispose();
     }
@@ -72,10 +82,35 @@ internal sealed class HelperWindow : IDisposable
     public void Open() => main.OpenAndRestore();
 
     /// <summary>Opens the window on the setup's page, for a click on the info bar entry.</summary>
-    public void OpenSetup()
+    public void OpenSetup() => OpenOn(SettingsFile.SetupPage);
+
+    public void OpenRanks() => OpenOn(SettingsFile.RanksPage);
+
+    private void OpenOn(string page)
     {
-        main.ShowSetup();
+        main.ShowPage(page);
         main.OpenAndRestore();
+    }
+
+    private void OnSettings() => orderChanged = true;
+
+    private void Reorder()
+    {
+        orderChanged = false;
+        var order = settings.PageOrder;
+        var same = SettingsFile.SameOrder(order, main.Order);
+        var wanted = string.Join(", ", order);
+        if (main.Reorder(order))
+        {
+            stuckSaid = null;
+            if (!same) diag?.Invoke($"window: pages now {wanted}");
+        }
+        // once per order: every change of a setting comes through here
+        else if (wanted != stuckSaid)
+        {
+            stuckSaid = wanted;
+            diag?.Invoke($"window: the sidebar keeps its order until the plugin reloads ({Main.StuckWhy}); wanted: {wanted}");
+        }
     }
 
     public void Toggle()
@@ -110,6 +145,8 @@ internal sealed class HelperWindow : IDisposable
                     log.Error(ex, "the window's component library could not start a frame; its sizes stay as they are until the plugin reloads");
                 }
             }
+            // between frames: the library walks its page list while it draws
+            if (orderChanged) Reorder();
             windows.Draw();
         }
         finally
@@ -144,7 +181,7 @@ internal sealed class HelperWindow : IDisposable
 
     private sealed class Main : M3ShellWindow
     {
-        private const string SetupPage = "setup";
+        private const string SetupPage = SettingsFile.SetupPage;
         private static readonly Vector2 FirstSize = new(820, 600);
         private static readonly WindowSizeConstraints Limits = new()
         {
@@ -154,6 +191,8 @@ internal sealed class HelperWindow : IDisposable
 
         private readonly RsrButton? rsrButton;
         private readonly SetupWatcher? setup;
+        private readonly RanksWatcher? ranks;
+        private readonly SettingsStore settings;
         private readonly Asking asking;
         private readonly Func<string, bool> run;
         private ulong saidFor;
@@ -162,24 +201,57 @@ internal sealed class HelperWindow : IDisposable
         private List<SetupFact> facts = new();
 
         // a new id: the window that sized itself left a size behind under the old one
-        public Main(RsrButton? rsrButton, SetupWatcher? setup, Asking asking, Func<string, bool> run)
+        /// <param name="order">Every page id of <see cref="SettingsFile.Pages"/>, in the sidebar's order.</param>
+        public Main(RsrButton? rsrButton, SetupWatcher? setup, RanksWatcher? ranks, SettingsStore settings, Asking asking, IReadOnlyList<string> order,
+                    Func<string, bool> run)
             : base($"{Product}###XIVHelperWindow", "xivhelper", Product, Product, FirstSize, Limits)
         {
             this.rsrButton = rsrButton;
             this.setup = setup;
+            this.ranks = ranks;
+            this.settings = settings;
             this.asking = asking;
             this.run = run;
+            Order = order.ToList();
             BlocksGameInput = false;
             Plain(this);
-            AddPage(new M3Page("button", "Rotation button", FontAwesomeIcon.Crosshairs, "Combat",
-                "A hotbar button that shows whether Rotation Solver Reborn runs, and switches it.", DrawButton));
-            AddPage(new M3Page(SetupPage, "Setup", FontAwesomeIcon.UserCheck, "Look",
-                "Whether this character's mods and Customize+ edits are still as saved.", DrawSetup, badge: Badge));
-            AddPage(new M3Page("legs", "Body by leg gear", FontAwesomeIcon.Socks, "Look",
-                "Ticks one Customize+ template or another by the leg gear that is drawn.", DrawLegs));
+            foreach (var id in Order)
+            {
+                var page = SettingsFile.Pages.First(known => known.Id == id);
+                AddPage(id switch
+                {
+                    SettingsFile.ButtonPage => new M3Page(id, page.Label, FontAwesomeIcon.Crosshairs, page.Section,
+                        "A hotbar button that shows whether Rotation Solver Reborn runs, and switches it.", DrawButton),
+                    SettingsFile.RanksPage => new M3Page(id, page.Label, FontAwesomeIcon.ChartBar, page.Section,
+                        "The jobs by damage, as FF Logs' statistics rank them.", DrawRanks),
+                    SettingsFile.SetupPage => new M3Page(id, page.Label, FontAwesomeIcon.UserCheck, page.Section,
+                        "Whether this character's mods and Customize+ edits are still as saved.", DrawSetup, badge: Badge),
+                    SettingsFile.LegsPage => new M3Page(id, page.Label, FontAwesomeIcon.Socks, page.Section,
+                        "Ticks one Customize+ template or another by the leg gear that is drawn.", DrawLegs),
+                    _ => new M3Page(id, page.Label, FontAwesomeIcon.Cog, page.Section, "The order of this window's pages.", DrawSettings),
+                });
+            }
         }
 
-        public void ShowSetup() => ShowPage(SetupPage);
+        public const string StuckWhy = "this build of the window's library keeps its pages where the plugin does not find them";
+
+        // the library adds pages and has no call to move one; a remade window would blink in and drop its question
+        private static readonly FieldInfo? PageList = typeof(M3ShellWindow).GetField(SettingsFile.ShellPages, BindingFlags.Instance | BindingFlags.NonPublic);
+
+        public IReadOnlyList<string> Order { get; private set; }
+
+        /// <summary>Set when the sidebar could not take a new order; the saved one then shows after a reload.</summary>
+        public bool Stuck { get; private set; }
+
+        /// <summary>Puts the sidebar in the given order of every page id; false when the library's list is out of reach.</summary>
+        public bool Reorder(IReadOnlyList<string> order)
+        {
+            // an order the sidebar already has needs nothing of the library, also after one it could not take
+            Stuck = !SettingsFile.SameOrder(order, Order)
+                    && (PageList?.GetValue(this) is not List<M3Page> pages || !SettingsFile.Sort(pages, page => page.Id, order));
+            if (!Stuck) Order = order.ToList();
+            return !Stuck;
+        }
 
         public bool OnSetup => CurrentPageId == SetupPage;
 
@@ -254,6 +326,140 @@ internal sealed class HelperWindow : IDisposable
             ImGui.SetCursorScreenPos(row.ControlPosition);
             rsrButton.DrawDragSource(icon);
             M3SettingRow.End(in row);
+        }
+
+        private void DrawRanks()
+        {
+            if (ranks is null)
+            {
+                Note("##ranksMissing", "The job rankings could not be set up in this session; see the Dalamud log.", M3Severity.Error, FontAwesomeIcon.ExclamationTriangle);
+                return;
+            }
+            var view = ranks.Look();
+            if (view.Error is { } broken) Note("##ranksBroken", Sentence(broken), M3Severity.Error, FontAwesomeIcon.ExclamationTriangle);
+            if (view.File is not { } file)
+            {
+                if (view.Error is null)
+                    M3Widgets.EmptyState("##ranksNone", "No rankings yet", $"They are read from {JobRanks.FileName} in this plugin's config folder, and that file is not there.",
+                        FontAwesomeIcon.ChartBar);
+                return;
+            }
+            var now = DateTime.Now;
+            if (JobRanks.Stale(file.Read, now))
+                Note("##ranksOld", $"These numbers were read {JobRanks.Age(file.Read, now)}. The page they come from covers two weeks, so they are out of date.",
+                    M3Severity.Warning, FontAwesomeIcon.HourglassHalf);
+            using (M3Card.Begin("##ranksTop", "Best of each role", FontAwesomeIcon.Trophy))
+            {
+                foreach (var role in JobRanks.BarOrder)
+                    M3Widgets.RowValue(JobRanks.RolePlural(role), JobRanks.TopLine(view.Rows, role), color: Tone(role));
+            }
+            using (M3Card.Begin("##ranksAll", "All jobs", FontAwesomeIcon.ListOl))
+                DrawRankTable(view.Rows);
+            using (M3Card.Begin("##ranksSource", "Where the numbers are from", FontAwesomeIcon.Database))
+            {
+                M3Widgets.RowValue("Page", file.Title.Length > 0 ? file.Title : "FF Logs", file.View.Length > 0 ? file.View : null);
+                M3Widgets.RowValue("Read", JobRanks.When(file.Read), Sentence(JobRanks.Age(file.Read, now)));
+                if (JobRanks.Link(file) is { } link && M3Widgets.RowButton("FF Logs", "Open the page", "In this computer's browser.", M3ButtonStyle.Tonal, FontAwesomeIcon.ExternalLinkAlt))
+                    Dalamud.Utility.Util.OpenLink(link);
+                ImGui.Dummy(new Vector2(0f, M3.Space1));
+                Muted($"FF Logs gives its pages to browsers only, so this plugin does not fetch them. The numbers are those of {JobRanks.FileName} in the plugin's config folder, "
+                      + "and the window and the info bar follow that file when it changes. The README tells how the file is made.");
+            }
+            using (M3Card.Begin("##ranksBar", "Info bar", FontAwesomeIcon.InfoCircle))
+            {
+                var inBar = view.InBar;
+                if (M3Widgets.RowSwitch("Name the best jobs in the info bar", ref inBar, "The two best of each role. A click on the entry opens this page.")) ranks.SetInBar(inBar);
+                var styles = Enum.GetValues<BarStyle>();
+                var examples = styles.Select(style => JobRanks.StyleLabel(style, view.Rows)).ToList();
+                var chosen = Array.IndexOf(styles, view.Style);
+                if (RowCombo("How the entry reads", "Letters name the roles, or colours do: red DPS, blue tanks, green healers.", ref chosen, examples, "Pick one")
+                    && chosen >= 0 && chosen < styles.Length)
+                    ranks.SetStyle(styles[chosen]);
+            }
+        }
+
+        private static Vector4? Tone(JobRole? role)
+        {
+            if (role is not { } known) return null;
+            var (r, g, b) = JobRanks.Rgb(known);
+            return new Vector4(r / 255f, g / 255f, b / 255f, 1f);
+        }
+
+        private static string Sentence(string text) => text.Length == 0 ? text : char.ToUpperInvariant(text[0]) + text[1..];
+
+        private static void DrawRankTable(IReadOnlyList<RankRow> rows)
+        {
+            var width = MathF.Max(1f, ImGui.GetContentRegionAvail().X - M3Card.RightInset);
+            using var style = M3Table.PushStyle();
+            if (!ImGui.BeginTable("##ranksTable", 5, ImGuiTableFlags.RowBg | ImGuiTableFlags.SizingStretchProp | ImGuiTableFlags.PadOuterX, new Vector2(width, 0f))) return;
+            ImGui.TableSetupColumn("#", ImGuiTableColumnFlags.WidthStretch, 0.6f);
+            ImGui.TableSetupColumn("Job", ImGuiTableColumnFlags.WidthStretch, 3f);
+            ImGui.TableSetupColumn("Role", ImGuiTableColumnFlags.WidthStretch, 1.6f);
+            ImGui.TableSetupColumn("Score", ImGuiTableColumnFlags.WidthStretch, 1.2f);
+            ImGui.TableSetupColumn("Max", ImGuiTableColumnFlags.WidthStretch, 1.2f);
+            ImGui.TableNextRow(ImGuiTableRowFlags.Headers);
+            ImGui.TableNextColumn();
+            M3Table.Header("#", "Place among all jobs");
+            ImGui.TableNextColumn();
+            M3Table.Header("Job", null, center: false);
+            ImGui.TableNextColumn();
+            M3Table.Header("Role", "The role, and the job's place within it");
+            ImGui.TableNextColumn();
+            M3Table.Header("Score", "The number the page ranks the jobs by");
+            ImGui.TableNextColumn();
+            M3Table.Header("Max", "The page's highest number for the job");
+            foreach (var row in rows)
+            {
+                ImGui.TableNextRow();
+                ImGui.TableNextColumn();
+                M3Table.CenteredText(row.Rank.ToString());
+                ImGui.TableNextColumn();
+                ImGui.TextUnformatted(row.Abbreviation.Length > 0 ? $"{row.Name} ({row.Abbreviation})" : row.Name);
+                ImGui.TableNextColumn();
+                M3Table.CenteredText(row.Role is null ? JobRanks.RoleName(null) : $"{JobRanks.RoleName(row.Role)} {row.RoleRank}", Tone(row.Role));
+                ImGui.TableNextColumn();
+                M3Table.CenteredText(JobRanks.Number(row.Score));
+                ImGui.TableNextColumn();
+                M3Table.CenteredText(row.Max is { } max ? JobRanks.Number(max) : "");
+            }
+            ImGui.EndTable();
+            if (JobRanks.Unknown(rows) is > 0 and var unknown)
+            {
+                ImGui.Dummy(new Vector2(0f, M3.Space1));
+                Muted($"{unknown} of them {(unknown == 1 ? "is no job" : "are no jobs")} this game lists, so {(unknown == 1 ? "it has" : "they have")} no role here.");
+            }
+        }
+
+        private void DrawSettings()
+        {
+            if (settings.Error is { } broken) Note("##settingsBroken", Sentence(broken) + ".", M3Severity.Warning, FontAwesomeIcon.ExclamationTriangle);
+            if (Stuck)
+                Note("##settingsStuck", $"The sidebar could not be put in the order below: {StuckWhy}. It takes the saved order when the plugin is reloaded.",
+                    M3Severity.Warning, FontAwesomeIcon.ExclamationTriangle);
+            using var card = M3Card.Begin("##settingsPages", "Pages in the sidebar", FontAwesomeIcon.ListOl);
+            Muted("From the top down. The first one is the page the window opens on after the plugin loads, and the page a click on the window's title goes to.");
+            // the saved order: the sidebar follows it a frame later
+            var pages = settings.PageOrder;
+            List<string>? next = null;
+            for (var at = 0; at < pages.Count; at++)
+            {
+                var id = pages[at];
+                var page = SettingsFile.Pages.First(known => known.Id == id);
+                var row = M3SettingRow.Begin(page.Label, page.Section, new Vector2(M3Widgets.IconButtonSize * 2f, M3Widgets.IconButtonSize));
+                ImGui.SetCursorScreenPos(row.ControlPosition);
+                if (M3Widgets.IconButton($"##pageUp{id}", FontAwesomeIcon.ArrowUp, "Move up", enabled: at > 0)) next = SettingsFile.Moved(pages, id, -1);
+                ImGui.SameLine(0f, 0f);
+                if (M3Widgets.IconButton($"##pageDown{id}", FontAwesomeIcon.ArrowDown, "Move down", enabled: at < pages.Count - 1)) next = SettingsFile.Moved(pages, id, 1);
+                M3SettingRow.End(in row);
+            }
+            M3Widgets.Divider();
+            var changed = !SettingsFile.SameOrder(pages, SettingsFile.DefaultOrder);
+            if (M3Widgets.RowButton("The order the plugin comes with", "Put back", changed ? null : "It is in use.", M3ButtonStyle.Tonal, FontAwesomeIcon.Undo, changed))
+                next = SettingsFile.DefaultOrder.ToList();
+            ImGui.Dummy(new Vector2(0f, M3.Space1));
+            M3Text.Draw("The sidebar shows a section's name wherever the section changes, so a section's pages read best side by side.", M3TextStyle.Faint, wrap: true);
+            // one change a frame, applied after the rows are drawn
+            if (next is { } order) settings.Change(current => current with { Pages = order }, $"pages in the order {string.Join(", ", order)}");
         }
 
         private void DrawSetup()

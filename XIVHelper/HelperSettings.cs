@@ -1,0 +1,253 @@
+using System.Text.Json;
+using System.Text.Json.Serialization;
+using XIVHelper.Ranks;
+
+namespace XIVHelper;
+
+/// <summary>Kept for every character alike.</summary>
+public sealed record HelperSettings
+{
+    public int Version { get; init; } = SettingsFile.FormatVersion;
+    /// <summary>Page ids in the sidebar's order; empty for the default.</summary>
+    public List<string> Pages { get; init; } = new();
+    public bool RanksInBar { get; init; } = true;
+    [JsonConverter(typeof(JsonStringEnumConverter<BarStyle>))]
+    public BarStyle RanksBar { get; init; } = BarStyle.Letters;
+}
+
+public sealed record PageInfo(string Id, string Label, string Section);
+
+public static class SettingsFile
+{
+    public const int FormatVersion = 1;
+    public const string FileName = "settings.json";
+    // RebornMaterial's M3ShellWindow keeps its pages in this private list; the window reorders it
+    public const string ShellType = "M3ShellWindow";
+    public const string ShellPages = "_pages";
+
+    public const string ButtonPage = "button";
+    public const string RanksPage = "ranks";
+    public const string SetupPage = "setup";
+    public const string LegsPage = "legs";
+    public const string SettingsPage = "settings";
+
+    // default order: pages of one section side by side
+    public static readonly IReadOnlyList<PageInfo> Pages = new[]
+    {
+        new PageInfo(ButtonPage, "Rotation button", "Combat"),
+        new PageInfo(RanksPage, "Job rankings", "Combat"),
+        new PageInfo(SetupPage, "Setup", "Look"),
+        new PageInfo(LegsPage, "Body by leg gear", "Look"),
+        new PageInfo(SettingsPage, "Settings", "Window"),
+    };
+
+    public static readonly IReadOnlyList<string> DefaultOrder = Pages.Select(page => page.Id).ToList();
+
+    private static readonly JsonSerializerOptions JsonOptions = new() { WriteIndented = true };
+
+    public static string ToJson(HelperSettings settings) => JsonSerializer.Serialize(settings, JsonOptions);
+
+    public static (HelperSettings? Settings, string? Error) FromJson(string text)
+    {
+        HelperSettings? settings;
+        try
+        {
+            settings = JsonSerializer.Deserialize<HelperSettings>(text);
+        }
+        catch (Exception ex) when (ex is JsonException or NotSupportedException)
+        {
+            return (null, ex.Message);
+        }
+        if (settings is null) return (null, "the file is empty");
+        if (settings.Version != FormatVersion) return (null, $"it is format {settings.Version}, this build reads {FormatVersion}");
+        if (!Enum.IsDefined(settings.RanksBar)) return (null, "its info bar style is none this build knows");
+        return (settings with { Pages = settings.Pages ?? new List<string>() }, null);
+    }
+
+    // each a clause the settings page ends with a full stop
+    public static string Broken(string why) => $"the settings could not be read ({why.TrimEnd('.')}); the defaults are in use, and a change here replaces the file";
+
+    public static string Unseen(string why)
+        => $"the settings could not be opened ({why.TrimEnd('.')}); the defaults are in use until they can be, and a change made meanwhile is not saved";
+
+    public static string Unwritten(string why) => $"the settings could not be written ({why.TrimEnd('.')}); the change lasts until the plugin unloads";
+
+    /// <summary>Every known page once: saved ones first, then the rest in the default order.</summary>
+    public static List<string> Order(IEnumerable<string>? saved, IReadOnlyList<string> known)
+    {
+        var order = new List<string>();
+        foreach (var id in saved ?? Array.Empty<string>())
+            if (id is not null && known.Contains(id) && !order.Contains(id)) order.Add(id);
+        foreach (var id in known)
+            if (!order.Contains(id)) order.Add(id);
+        return order;
+    }
+
+    /// <summary>One page a step up (-1) or down (1); null when it cannot move that way.</summary>
+    public static List<string>? Moved(IReadOnlyList<string> order, string id, int step)
+    {
+        var at = -1;
+        for (var i = 0; i < order.Count; i++)
+            if (order[i] == id) at = i;
+        var to = at + Math.Sign(step);
+        if (at < 0 || step == 0 || to < 0 || to >= order.Count) return null;
+        var moved = order.ToList();
+        (moved[at], moved[to]) = (moved[to], moved[at]);
+        return moved;
+    }
+
+    public static bool SameOrder(IReadOnlyList<string> one, IReadOnlyList<string> other) => one.SequenceEqual(other);
+
+    /// <summary>Puts a list in the order of its items' ids; false, with the list untouched, unless the ids are exactly
+    /// those of the order.</summary>
+    public static bool Sort<T>(List<T> items, Func<T, string> id, IReadOnlyList<string> order)
+    {
+        var places = new Dictionary<string, int>();
+        for (var at = 0; at < order.Count; at++) places.TryAdd(order[at], at);
+        if (places.Count != order.Count || items.Count != order.Count || items.Select(id).Distinct().Count() != items.Count || items.Any(item => !places.ContainsKey(id(item))))
+            return false;
+        var sorted = items.OrderBy(item => places[id(item)]).ToList();
+        items.Clear();
+        items.AddRange(sorted);
+        return true;
+    }
+}
+
+/// <summary>Each game window keeps its own copy; a change is made on what the file holds then.</summary>
+public sealed class SettingsStore
+{
+    public const double FollowSeconds = 5;
+    public const int MoveTries = 3;
+
+    private enum Trouble
+    {
+        None,
+        Broken,
+        Unseen,
+        Unwritten,
+    }
+
+    private readonly string path;
+    private readonly Action<string>? diag;
+    private DateTime fileTime;
+    private DateTime lastCheck = DateTime.MinValue;
+    private Trouble trouble;
+    private string? saidError;
+
+    public HelperSettings Current { get; private set; } = new();
+
+    public string? Error { get; private set; }
+
+    public event Action? Changed;
+
+    public SettingsStore(string path, Action<string>? diag = null)
+    {
+        this.path = path;
+        this.diag = diag;
+        Load("at load");
+    }
+
+    public List<string> PageOrder => SettingsFile.Order(Current.Pages, SettingsFile.DefaultOrder);
+
+    // a file that is not written yet keeps its change in memory, so that is not read over
+    private bool Stale => OnDisk() != fileTime || trouble is Trouble.Broken or Trouble.Unseen;
+
+    public void Change(Func<HelperSettings, HelperSettings> change, string what)
+    {
+        if (Stale) Load("before a change");
+        Current = change(Current);
+        // a file that could not be opened may hold an order worth keeping
+        if (trouble == Trouble.Unseen)
+        {
+            diag?.Invoke($"settings: {what}; not saved, the file could not be opened");
+            Changed?.Invoke();
+            return;
+        }
+        try
+        {
+            Write();
+            fileTime = OnDisk();
+            (trouble, Error) = (Trouble.None, null);
+            diag?.Invoke($"settings: {what}");
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            (trouble, Error) = (Trouble.Unwritten, SettingsFile.Unwritten(ex.Message));
+            diag?.Invoke($"settings: {what}; {Error}");
+        }
+        saidError = Error;
+        Changed?.Invoke();
+    }
+
+    // another game window wrote it, or it was put back by hand
+    public void Follow(DateTime now)
+    {
+        if ((now - lastCheck).TotalSeconds < FollowSeconds) return;
+        lastCheck = now;
+        if (!Stale) return;
+        var before = (SettingsFile.ToJson(Current), Error);
+        Load(OnDisk() != fileTime ? "the file changed on disk" : "read again after a failure");
+        if (before != (SettingsFile.ToJson(Current), Error)) Changed?.Invoke();
+    }
+
+    private DateTime OnDisk()
+    {
+        try { return File.Exists(path) ? File.GetLastWriteTimeUtc(path) : default; }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return fileTime; }
+    }
+
+    // whole or not at all: the other game window may read at any moment
+    private void Write()
+    {
+        var folder = Path.GetDirectoryName(path);
+        if (!string.IsNullOrEmpty(folder)) Directory.CreateDirectory(folder);
+        // a draft per game window: two of them write into one folder
+        var draft = $"{path}.{Environment.ProcessId}.tmp";
+        try
+        {
+            File.WriteAllText(draft, SettingsFile.ToJson(Current));
+            for (var attempt = 1; ; attempt++)
+            {
+                try
+                {
+                    File.Move(draft, path, overwrite: true);
+                    return;
+                }
+                // the other window holds the file for the moment of its read
+                catch (IOException) when (attempt < MoveTries) { }
+            }
+        }
+        catch
+        {
+            try { File.Delete(draft); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+            throw;
+        }
+    }
+
+    private void Load(string why)
+    {
+        Current = new HelperSettings();
+        (trouble, Error) = (Trouble.None, null);
+        fileTime = default;
+        try
+        {
+            if (File.Exists(path))
+            {
+                fileTime = File.GetLastWriteTimeUtc(path);
+                var (read, fault) = SettingsFile.FromJson(File.ReadAllText(path));
+                if (read is null) (trouble, Error) = (Trouble.Broken, SettingsFile.Broken(fault ?? "no reason given"));
+                else Current = read;
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            (trouble, Error) = (Trouble.Unseen, SettingsFile.Unseen(ex.Message));
+        }
+        // a file that stays unreadable is read every few seconds and said once
+        if (Error is null)
+            diag?.Invoke($"settings: pages {string.Join(", ", PageOrder)}; ranks in the bar {(Current.RanksInBar ? "on" : "off")}, {Current.RanksBar} ({why})");
+        else if (Error != saidError) diag?.Invoke($"settings: {Error} ({why})");
+        saidError = Error;
+    }
+}
