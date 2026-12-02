@@ -406,10 +406,11 @@ other pick.
   correct me").
 - **Which names.** A new rule takes its own templates as soon as their names lead to sets. After that the memory moves
   to the set a chip puts in place (the same names), to templates of other names picked in the dropdowns, or by hand:
-  while the dropdowns hold other names, or the same in another arrangement, a row "Name the sets after the templates
-  below" appears under the chips, says what a set puts where, and has to be held. The two templates are kept by id, so
-  renaming them changes nothing, and their names without the endings are kept beside them (`FamilyName`,
-  `FamilyListedName`): once the two themselves are deleted, any set of those names in the profile stands in. With no
+  while the dropdowns hold other names, or the same in another arrangement, a row "Change what the set chips do"
+  appears under the chips, says what every chip puts where now and what it would after, and has to be held. The two
+  templates are kept by id, so renaming them changes nothing, and their names without the endings are kept beside
+  them (`FamilyName`, `FamilyListedName`): once the two themselves are deleted, any set of those names in the profile
+  stands in. With no
   namesake left, or names that no longer lead to sets, the rule's own names serve. A rule file without the memory
   takes the rule's own templates at its first change, so one that holds the pair the other way round keeps it that way;
   the way out is to pick the two in the dropdowns as they are meant and hold the row.
@@ -435,7 +436,7 @@ meantime. Until 2026-12-02 they stayed ticked beside the new ones.
 What the tests cover: the decisions are in `LegRule.cs`, and `LegRuleProfileTests.cs` carries them out on a profile
 kept in memory with the functions the watcher calls (a press stores the rule, and the look that follows switches the
 rows and unticks what the rule let go of; the tests also leave that look out, so that several presses pile up before
-one). After every press of a chip, an arrow, the way back, a dropdown or the naming row, with the rule switched off and
+one). After every press of a chip, an arrow, the way back, a dropdown or that held row, with the rule switched off and
 on and the leg gear changing in between, the ticked rows are exactly the template that `LegRules.Choices`, which fills
 the two dropdowns, gives for the leg gear drawn. The sets keep their arrangement unless a name from outside them is
 picked or the row is held, also when the remembered set is deleted. A run of 6,000 random steps over two families of
@@ -445,9 +446,10 @@ reads the rows back and says so when they are not as the rule wants them.
 
 Seen in the game: the set dropdown that came before the chips (2026-12-01); the chips, the arrows and the way back over
 120 changes, every template let go of unticked (2026-12-02); a rule that names one template for both, ten of them set
-without a fault line and no call made at a change to listed leg gear (2026-12-02, from the diagnostic log). Not seen
-when this was written: how the row of chips draws, a chip putting right what the dropdowns hold the other way round,
-and the naming row.
+without a fault line and no call made at a change to listed leg gear; and, after the sets became fixed names, a chip
+putting the pair back three times from one template held in both dropdowns (both 2026-12-02, from the diagnostic
+log). Not seen when this was written: how the row of chips draws, a chip putting right a pair held the other way
+round, and the held row.
 
 A rule made there starts switched off, so that one click cannot change how the character looks; the switch turns it
 on, and off again without losing it (the rows then stay as they are ticked). A dropdown of a rule that is on swaps

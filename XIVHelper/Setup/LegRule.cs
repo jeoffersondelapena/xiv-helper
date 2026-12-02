@@ -424,12 +424,21 @@ public static class LegRules
         return Alike(mine.Template, theirs.Template) && Alike(mine.Listed, theirs.Listed) ? null : theirs;
     }
 
-    /// <summary>Under the button that names the sets anew: what a set puts where right now.</summary>
-    public static string SetsLine(string template, string listed) =>
-        (listed.Length == 0 ? $"A set now puts \"{template}\" under other leg gear and nothing under {Shaped}."
-            : Alike(template, listed) ? $"A set now puts \"{template}\" under both kinds of leg gear."
-            : $"A set now puts \"{template}\" under other leg gear and \"{listed}\" under {Shaped}.")
-        + " Hold to name the sets after the templates picked below instead.";
+    /// <summary>The two names of the rule's own templates without their endings, or null while one is not in the rows.</summary>
+    public static (string Template, string Listed)? Names(IReadOnlyList<SetupTemplate> rows, LegRule rule)
+    {
+        var tidy = Tidy(rule);
+        return Row(rows, tidy.Template) is null || (tidy.Listed.Length > 0 && Row(rows, tidy.Listed) is null) ? null : Stems(rows, tidy);
+    }
+
+    private static string Where((string Template, string Listed) names) =>
+        names.Listed.Length == 0 ? $"\"{names.Template}\" under other leg gear and nothing under {Shaped}"
+        : Alike(names.Template, names.Listed) ? $"\"{names.Template}\" under both kinds of leg gear"
+        : $"\"{names.Template}\" under other leg gear and \"{names.Listed}\" under {Shaped}";
+
+    /// <summary>Under the held button: what every set chip puts where now, and what it would after the hold.</summary>
+    public static string SetsLine((string Template, string Listed) now, (string Template, string Listed) then) =>
+        $"Every set chip puts {Where(now)}. Hold to make every chip put {Where(then)} instead, as picked below.";
 
     /// <summary>The label of the choice the rule had before its last change, or null when there is no way back.</summary>
     public static string? BackLabel(IReadOnlyList<SetupTemplate> rows, LegRule rule) =>

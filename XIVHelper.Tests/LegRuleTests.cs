@@ -1047,12 +1047,19 @@ public partial class LegRuleTests
     }
 
     [Fact]
-    public void The_line_under_the_naming_button_says_what_a_set_puts_where()
+    public void The_line_under_the_held_button_says_what_every_chip_puts_where_now_and_after_the_hold()
     {
-        Assert.Equal("A set now puts \"Tall with hips\" under other leg gear and \"Tall\" under 2B-shaped leg gear. Hold to name the sets after the templates picked below instead.",
-            LegRules.SetsLine("Tall with hips", "Tall"));
-        Assert.StartsWith("A set now puts \"Tall\" under other leg gear and nothing under 2B-shaped leg gear.", LegRules.SetsLine("Tall", ""));
-        Assert.StartsWith("A set now puts \"Tall\" under both kinds of leg gear.", LegRules.SetsLine("Tall", "tall"));
+        Assert.Equal("Every set chip puts \"Tall with hips\" under other leg gear and \"Tall\" under 2B-shaped leg gear. "
+            + "Hold to make every chip put \"Tall\" under both kinds of leg gear instead, as picked below.",
+            LegRules.SetsLine(("Tall with hips", "Tall"), ("Tall", "tall")));
+        Assert.Equal("Every set chip puts \"Tall\" under other leg gear and nothing under 2B-shaped leg gear. "
+            + "Hold to make every chip put \"Tall\" under other leg gear and \"Tall with hips\" under 2B-shaped leg gear instead, as picked below.",
+            LegRules.SetsLine(("Tall", ""), ("Tall", "Tall with hips")));
+        Assert.Equal(("Tall with hips", "Tall"), LegRules.Names(WithLone(), Pair(700)));
+        Assert.Equal(("Tall with hips", ""), LegRules.Names(WithLone(), Rule(700) with { Template = Strong }));
+        Assert.Equal(("Tall", "Tall"), LegRules.Names(WithLone(), Pair(700) with { Template = StrongListed }));
+        Assert.Null(LegRules.Names(WithLone(), Pair(700) with { Template = Gone }));
+        Assert.Null(LegRules.Names(WithLone(), Pair(700) with { Listed = Gone }));
     }
 
     // one set only: the plain pair, a template without edits, and a second pair with no other ending either

@@ -496,8 +496,8 @@ internal sealed class HelperWindow : IDisposable
             ImGui.Unindent(indent);
             ImGui.Dummy(new Vector2(0f, M3.Space1));
             // held, not pressed: it changes what every chip does
-            var named = LegRules.Renamable(rows, rule) is { } names
-                && M3Widgets.RowHoldButton("Name the sets after the templates below", "Hold to rename", LegRules.SetsLine(names.Template, names.Listed), icon: FontAwesomeIcon.Tags);
+            var named = LegRules.Renamable(rows, rule) is { } names && LegRules.Names(rows, rule) is { } own
+                && M3Widgets.RowHoldButton("Change what the set chips do", "Hold to change", LegRules.SetsLine(names, own), icon: FontAwesomeIcon.Tags);
             if (named) watch.SetRule(rule, nameSets: true);
             else if (next is not null) watch.SetRule(next);
         }
