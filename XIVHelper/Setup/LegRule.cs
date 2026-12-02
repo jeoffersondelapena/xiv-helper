@@ -16,9 +16,12 @@ public sealed record LegRule
     /// <summary>The two templates in use before the last change of templates, for the way back; empty when none.</summary>
     public string BeforeTemplate { get; init; } = "";
     public string BeforeListed { get; init; } = "";
-    /// <summary>While the templates in use lead to no set by their names: the last ones whose names did.</summary>
+    /// <summary>The two templates the sets are named after, in the arrangement every set puts back; empty when none.</summary>
     public string FamilyTemplate { get; init; } = "";
     public string FamilyListed { get; init; } = "";
+    /// <summary>The names of those two without their endings: any set of these names stands in once the two are deleted.</summary>
+    public string FamilyName { get; init; } = "";
+    public string FamilyListedName { get; init; } = "";
 }
 
 /// <summary>A choice of templates for the rule, as the window offers it: its label and the rule it makes.</summary>
@@ -45,6 +48,9 @@ public enum LegState
 public static class LegRules
 {
     public const int FormatVersion = 1;
+    // the window's word for the leg gear of the rule's list, after the gear the rule was made for
+    public const string Shape = "2B-shaped";
+    public const string Shaped = Shape + " leg gear";
     // the game's model numbers are 16 bits wide
     public const int LastModel = ushort.MaxValue;
     // reasons a rule is not carried out, for NotCarriedOut and the window
@@ -83,8 +89,8 @@ public static class LegRules
         if (rule.Models is null) return "its list of leg models is missing";
         if (!IsId(rule.Profile)) return "it names no profile";
         if (!IsId(rule.Template)) return "it names no template";
-        if (rule.Listed is null) return "its template for listed leg gear is missing";
-        if (rule.Listed.Length > 0 && !IsId(rule.Listed)) return "its template for listed leg gear is no template";
+        if (rule.Listed is null) return $"its template for {Shaped} is missing";
+        if (rule.Listed.Length > 0 && !IsId(rule.Listed)) return $"its template for {Shaped} is no template";
         return rule.Models.Any(m => m is < 0 or > LastModel) ? "a leg model in it is out of range" : null;
     }
 
@@ -104,6 +110,8 @@ public static class LegRules
         BeforeListed = Hint(rule.BeforeListed, rule.BeforeTemplate),
         FamilyTemplate = Hint(rule.FamilyTemplate, null),
         FamilyListed = Hint(rule.FamilyListed, rule.FamilyTemplate),
+        FamilyName = (rule.FamilyName ?? "").Trim(),
+        FamilyListedName = (rule.FamilyListedName ?? "").Trim(),
     };
 
     // the second of a remembered pair counts only beside a first that is a template
@@ -168,15 +176,24 @@ public static class LegRules
         });
     }
 
-    /// <summary>Templates the rule in force names and its replacement in the same profile does not.</summary>
+    /// <summary>Templates the rule names and its replacement in the same profile does not, whether or not it is on.</summary>
     public static List<string> Dropped(LegRule? before, LegRule? after)
     {
-        // off or removed: the rows stay as they are ticked
-        if (before is not { On: true } || after is not { On: true }) return new List<string>();
+        if (before is null || after is null) return new List<string>();
         var (was, now) = (Tidy(before), Tidy(after));
         if (was.Profile != now.Profile) return new List<string>();
         var kept = Ticks(now, false);
         return Ticks(was, false).Keys.Where(id => !kept.ContainsKey(id)).ToList();
+    }
+
+    /// <summary>The rows still to untick once a change of the rule is stored: those waiting already and those the change
+    /// lets go of, without the ones the rule names now. They are unticked only while the rule is on, so a change made
+    /// while it is off is put right when it is switched on. A rule removed or moved to another profile lets go of none.</summary>
+    public static List<string> ToLetGo(IEnumerable<string> waiting, LegRule? before, LegRule? after)
+    {
+        if (before is null || after is null || Spelled(before.Profile) != Spelled(after.Profile)) return new List<string>();
+        var named = Ticks(Tidy(after), false).Keys.ToHashSet();
+        return waiting.Select(Spelled).Concat(Dropped(before, after)).Where(id => !named.Contains(id)).Distinct().ToList();
     }
 
     /// <summary>What a dropdown offers, as template ids in the profile's order, and the place of the one in use (-1 when
@@ -275,6 +292,40 @@ public static class LegRules
     private static HashSet<string> Bare(IReadOnlyList<SetupTemplate> rows) =>
         rows.All(Unedited) ? new HashSet<string>() : rows.Where(Unedited).Select(row => Spelled(row.Id)).ToHashSet();
 
+    // by id, so that renamed templates still name the sets; by name once the two are gone, so that deleting a set
+    // does not hand the sets to whatever the dropdowns hold at that moment
+    private static LegRule? Family(IReadOnlyList<SetupTemplate> rows, LegRule tidy)
+    {
+        if (tidy.FamilyTemplate.Length > 0 && Row(rows, tidy.FamilyTemplate) is not null && (tidy.FamilyListed.Length == 0 || Row(rows, tidy.FamilyListed) is not null))
+            return tidy with { Template = tidy.FamilyTemplate, Listed = tidy.FamilyListed };
+        if (tidy.FamilyName.Length == 0) return null;
+        foreach (var tag in rows.Select(row => Tagged(row.Name).Tag).Distinct(StringComparer.OrdinalIgnoreCase).OrderBy(t => t.Length > 0).ThenBy(Order))
+        {
+            if (Named(rows, tidy.FamilyName, tag) is not { } first) continue;
+            if (tidy.FamilyListedName.Length == 0) return tidy with { Template = first, Listed = "" };
+            if (Named(rows, tidy.FamilyListedName, tag) is { } second) return tidy with { Template = first, Listed = second };
+        }
+        return null;
+    }
+
+    // only called for templates that are in the rows
+    private static (string Template, string Listed) Stems(IReadOnlyList<SetupTemplate> rows, LegRule tidy) =>
+        (Tagged(Row(rows, tidy.Template)!.Name).Stem, tidy.Listed.Length == 0 ? "" : Tagged(Row(rows, tidy.Listed)!.Name).Stem);
+
+    private static bool Alike(string a, string b) => string.Equals(a, b, StringComparison.OrdinalIgnoreCase);
+
+    // whether the templates about to be stored become the ones the sets are named after
+    private static bool Takes(IReadOnlyList<SetupTemplate> rows, HashSet<string> bare, LegRule? family, LegRule now)
+    {
+        if (!Tells(rows, bare, now)) return false;
+        if (family is null) return true;
+        // one of its sets: follow it, so the ids stay on templates in use
+        if (Sets(rows, family).Tags.Any(tag => InSet(rows, family, tag) is { } set && SameTemplates(set, now))) return true;
+        // the same names in another arrangement stay an experiment; names from elsewhere start sets of their own
+        var (mine, theirs) = (Stems(rows, now), Stems(rows, family));
+        return !new[] { mine.Template, mine.Listed }.Where(stem => stem.Length > 0).All(stem => Alike(stem, theirs.Template) || Alike(stem, theirs.Listed));
+    }
+
     // whether the names of the rule's own templates lead to its sets, which those of a template without edits never do
     private static bool Tells(IReadOnlyList<SetupTemplate> rows, HashSet<string> bare, LegRule tidy)
     {
@@ -284,23 +335,35 @@ public static class LegRules
         return chosen >= 0 || tags.Count > 1;
     }
 
-    /// <summary>The rule about to be stored, with the templates it replaces kept for the way back and for the sets.</summary>
-    public static LegRule Remembering(LegRule? before, LegRule next, IReadOnlyList<SetupTemplate> rows)
+    /// <summary>The rule about to be stored, with the templates it replaces kept for the way back and the templates the
+    /// sets are named after. <paramref name="named"/>: the user asked for the sets to follow this rule's own templates.</summary>
+    public static LegRule Remembering(LegRule? before, LegRule next, IReadOnlyList<SetupTemplate> rows, bool named = false)
     {
-        var none = next with { BeforeTemplate = "", BeforeListed = "", FamilyTemplate = "", FamilyListed = "" };
-        if (before is null || Spelled(before.Profile) != Spelled(next.Profile)) return Tidy(none);
+        var none = next with { BeforeTemplate = "", BeforeListed = "", FamilyTemplate = "", FamilyListed = "", FamilyName = "", FamilyListedName = "" };
         var bare = Bare(rows);
+        var now = Tidy(next);
+        LegRule After(LegRule rule, LegRule family)
+        {
+            var (first, second) = Stems(rows, family);
+            return rule with { FamilyTemplate = family.Template, FamilyListed = family.Listed, FamilyName = first, FamilyListedName = second };
+        }
+        if (before is null || Spelled(before.Profile) != Spelled(next.Profile))
+            return Tidy(Row(rows, now.Template) is not null && Tells(rows, bare, now) ? After(none, now) : none);
+        var was = Tidy(before);
         // two forms of one body are no change of templates
-        var kept = SameTemplates(Level(bare, Tidy(before)), Level(bare, Tidy(next)))
+        var kept = SameTemplates(Level(bare, was), Level(bare, now))
             ? none with { BeforeTemplate = before.BeforeTemplate, BeforeListed = before.BeforeListed }
             : none with { BeforeTemplate = before.Template, BeforeListed = before.Listed };
-        var held = kept with { FamilyTemplate = before.FamilyTemplate, FamilyListed = before.FamilyListed };
+        var held = kept with
+        {
+            FamilyTemplate = before.FamilyTemplate, FamilyListed = before.FamilyListed, FamilyName = before.FamilyName, FamilyListedName = before.FamilyListedName,
+        };
         // rows without the rule's template judge nothing
-        if (Row(rows, Spelled(next.Template)) is null) return Tidy(held);
-        var (was, now) = (Tidy(before), Tidy(next));
-        // names that lead to the sets need no memory of others
-        if (Tells(rows, bare, now)) return Tidy(kept);
-        return Tidy(Tells(rows, bare, was) ? kept with { FamilyTemplate = was.Template, FamilyListed = was.Listed } : held);
+        if (Row(rows, now.Template) is null) return Tidy(held);
+        // what named the sets until now: the templates remembered, else the old rule's own
+        var family = Family(rows, was) is { } stored && Tells(rows, bare, stored) ? stored : Tells(rows, bare, was) ? was : null;
+        if (named ? Tells(rows, bare, now) : Takes(rows, bare, family, now)) return Tidy(After(kept, now));
+        return Tidy(family is null ? held : After(kept, family));
     }
 
     private static LegRule? Swapped(IReadOnlyList<SetupTemplate> rows, LegRule tidy, string template, string listed)
@@ -333,9 +396,8 @@ public static class LegRules
         var sets = new List<LegSet>();
         if (Row(rows, tidy.Template) is null || (tidy.Listed.Length > 0 && Row(rows, tidy.Listed) is null)) return (sets, -1);
         var bare = Bare(rows);
-        // templates whose names lead to no set leave the sets to the last ones whose names did, while those still do
-        var family = Tells(rows, bare, tidy) ? null : Swapped(rows, tidy, tidy.FamilyTemplate, tidy.FamilyListed);
-        var named = family is not null && Tells(rows, bare, family) ? family : bare.Contains(tidy.Template) ? null : tidy;
+        // a set is the same two names whatever the rule holds right now; without a memory the rule's own names serve
+        var named = Family(rows, tidy) is { } family && Tells(rows, bare, family) ? family : bare.Contains(tidy.Template) ? null : tidy;
         if (named is not null)
             foreach (var tag in Sets(rows, named).Tags)
                 if ((InSet(rows, named, tag) ?? (SameTemplates(named, tidy) ? tidy : null)) is { } traded)
@@ -350,6 +412,24 @@ public static class LegRules
         var mine = Level(bare, tidy);
         return (sets, sets.FindIndex(set => SameTemplates(set.Rule, mine)));
     }
+
+    /// <summary>The two names the sets put under each kind of leg gear (the second empty for nothing), when the rule's
+    /// own templates are other names, or the same in another arrangement, that could name the sets instead; else null.</summary>
+    public static (string Template, string Listed)? Renamable(IReadOnlyList<SetupTemplate> rows, LegRule rule)
+    {
+        var tidy = Tidy(rule);
+        var bare = Bare(rows);
+        if (Row(rows, tidy.Template) is null || !Tells(rows, bare, tidy) || Family(rows, tidy) is not { } family || !Tells(rows, bare, family)) return null;
+        var (mine, theirs) = (Stems(rows, tidy), Stems(rows, family));
+        return Alike(mine.Template, theirs.Template) && Alike(mine.Listed, theirs.Listed) ? null : theirs;
+    }
+
+    /// <summary>Under the button that names the sets anew: what a set puts where right now.</summary>
+    public static string SetsLine(string template, string listed) =>
+        (listed.Length == 0 ? $"A set now puts \"{template}\" under other leg gear and nothing under {Shaped}."
+            : Alike(template, listed) ? $"A set now puts \"{template}\" under both kinds of leg gear."
+            : $"A set now puts \"{template}\" under other leg gear and \"{listed}\" under {Shaped}.")
+        + " Hold to name the sets after the templates picked below instead.";
 
     /// <summary>The label of the choice the rule had before its last change, or null when there is no way back.</summary>
     public static string? BackLabel(IReadOnlyList<SetupTemplate> rows, LegRule rule) =>
@@ -402,7 +482,7 @@ public static class LegRules
             if (saved.On != now.On) lines.Add($"the leg gear rule is {(now.On ? "on" : "off")}, was {(saved.On ? "on" : "off")}");
             if (saved.Profile != now.Profile) lines.Add("the leg gear rule is for another Customize+ profile");
             if (saved.Template != now.Template) lines.Add("the leg gear rule ticks another template under other leg gear");
-            if (saved.Listed != now.Listed) lines.Add("the leg gear rule ticks another template under listed leg gear");
+            if (saved.Listed != now.Listed) lines.Add($"the leg gear rule ticks another template under {Shaped}");
             if (!SameModels(saved, now)) lines.Add($"the leg gear rule lists leg models {Models(now)}, was {Models(saved)}");
         }
         return lines;
@@ -421,9 +501,9 @@ public static class LegRules
     {
         LegState.Unfit => $"Not carried out right now: {(string.IsNullOrWhiteSpace(why) ? "the profile in use has not been looked at yet" : why)}.",
         LegState.OtherGear or LegState.ListedGear when one => $"Now: \"{template}\" is ticked whatever the leg gear, since the rule names it for both.",
-        LegState.OtherGear => $"Now: \"{template}\" is ticked, since the leg gear drawn is not in the list.",
-        LegState.ListedGear when listed is null => $"Now: \"{template}\" is unticked, since listed leg gear is drawn.",
-        LegState.ListedGear => $"Now: \"{listed}\" is ticked in place of \"{template}\", since listed leg gear is drawn.",
+        LegState.OtherGear => $"Now: \"{template}\" is ticked, since the leg gear drawn is not {Shape}.",
+        LegState.ListedGear when listed is null => $"Now: \"{template}\" is unticked, since {Shaped} is drawn.",
+        LegState.ListedGear => $"Now: \"{listed}\" is ticked in place of \"{template}\", since {Shaped} is drawn.",
         LegState.Unread => "Now: no leg gear can be read, so nothing is switched.",
         LegState.Off => "The rule is switched off: the templates stay as they are ticked in Customize+.",
         _ => "No rule for this character: no Customize+ template follows the leg gear.",

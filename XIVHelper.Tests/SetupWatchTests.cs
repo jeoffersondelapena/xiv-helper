@@ -543,7 +543,7 @@ public class SetupWatchTests
             s.BonesListed = new Dictionary<string, string> { ["j_sebo_a scale"] = "1 0.95 0.9" };
         }));
         Assert.Contains(facts, f => f is { Label: "Bones edited under other leg gear", Value: "2" });
-        Assert.Contains(facts, f => f is { Label: "Bones edited under listed leg gear", Value: "1" });
+        Assert.Contains(facts, f => f is { Label: "Bones edited under 2B-shaped leg gear", Value: "1" });
         Assert.Contains(facts, f => f is { Label: "Leg gear rule", Value: "on (leg models: 700)" });
     }
 }

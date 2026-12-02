@@ -335,14 +335,14 @@ public static class SetupWatch
             var listed = BoneLines(saved.BonesListed, now.BonesListed);
             // an edit of a bone both bodies share is said once
             lines.AddRange(other.Select(line => listed.Contains(line) ? line : $"{line} (under other leg gear)"));
-            lines.AddRange(listed.Where(line => !other.Contains(line)).Select(line => $"{line} (under listed leg gear)"));
+            lines.AddRange(listed.Where(line => !other.Contains(line)).Select(line => $"{line} (under {LegRules.Shaped})"));
             return;
         }
         // a rule on one side only: that side has two bodies, and the nearer one is the one to hold against the other side
         lines.AddRange(Bodies(saved).SelectMany(before => Bodies(now).Select(after => BoneLines(before, after))).OrderBy(found => found.Count).First());
         // a new rule brings a second body nothing above speaks of; its size shows a rule set on the wrong rows
         if (saved.Rule is null && now is { Rule: not null, BonesListed: { } second })
-            lines.Add($"the rule's two bodies: {Edited(now.Bones)} bone(s) edited under other leg gear, {Edited(second)} under listed leg gear");
+            lines.Add($"the rule's two bodies: {Edited(now.Bones)} bone(s) edited under other leg gear, {Edited(second)} under {LegRules.Shaped}");
     }
 
     private static int Edited(Dictionary<string, string> bones) => bones.Keys.Select(k => k.Split(' ')[0]).Distinct().Count();
@@ -486,7 +486,7 @@ public static class SetupWatch
         if (!snapshot.CustomizeLoaded) parts.Add("Customize+ not loaded");
         else
         {
-            var bones = $"{Edited(snapshot.Bones)} bone(s) edited" + (snapshot is { Rule: not null, BonesListed: { } listed } ? $", {Edited(listed)} under listed leg gear" : "");
+            var bones = $"{Edited(snapshot.Bones)} bone(s) edited" + (snapshot is { Rule: not null, BonesListed: { } listed } ? $", {Edited(listed)} under {LegRules.Shaped}" : "");
             parts.Add((snapshot.Profile is null ? "no Customize+ profile on" : $"Customize+ profile on with {bones}")
                       + (snapshot.CustomizeOn ? "" : ", \"Enable Customize+\" off") + (snapshot.CustomizeHooksFailed ? ", its game hooks failed" : ""));
             parts.Add($"\"Root editing\" {OnOff(snapshot.RootEditing)}");
@@ -520,7 +520,7 @@ public static class SetupWatch
         else if (snapshot is { Rule: not null, BonesListed: { } listed })
         {
             facts.Add(new("Bones edited under other leg gear", Edited(snapshot.Bones).ToString(CultureInfo.InvariantCulture)));
-            facts.Add(new("Bones edited under listed leg gear", Edited(listed).ToString(CultureInfo.InvariantCulture)));
+            facts.Add(new($"Bones edited under {LegRules.Shaped}", Edited(listed).ToString(CultureInfo.InvariantCulture)));
         }
         else facts.Add(new("Bones edited", Edited(snapshot.Bones).ToString(CultureInfo.InvariantCulture)));
         facts.Add(new("Root editing", OnOff(snapshot.RootEditing)));

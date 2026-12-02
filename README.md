@@ -379,64 +379,83 @@ or telling anyone when the row is ticked already (`ProfileManager.EnableTemplate
 | When | In the frame the leg model changes, and at every look of the setup watch (two seconds apart), which also puts back a row ticked by hand and retries a switch that failed. |
 | Where | Only once a look has found the rule's profile in use with its templates in it, and never in Customize+'s default profile, which is put on every player without one of their own. |
 
-The rule is in the window (`/helper`), on the "Body by leg gear" page: a switch with what the rule does right now
-under it, a dropdown for the template under other leg gear and one for the template under listed leg gear (the
-templates of the profile in use, the one picked above among them, or "Nothing"), the listed leg gear as rows that name the item using each model, with
-arrows to move one up or down and a cross to take it out, the leg gear drawn now with "Add" (it goes to the bottom of
-the list), and "Remove the rule", which has to be held for a second. The order of the list is for the eye only: the
-rule treats the listed leg gear alike, and moving a row is no change to the setup. Each dropdown changes its own slot
-and leaves the other as it is. Until 2026-12-02 the first one traded the two templates when it picked the one of the
-second, because a rule could not name one template for both; once it could, the trade read as a swap nobody asked for
-(the user, minutes after the change: "it swapped the values").
+The rule is in the window (`/helper`), on the "Body by leg gear" page. The window calls the listed leg gear
+"2B-shaped leg gear", after the gear the rule was made for (the user's wording, 2026-12-02: "just so it's easier for me
+to get what they mean"; `LegRules.Shape`); this text keeps "listed". The page has a switch with what the rule does
+right now under it, a dropdown "Template under other leg gear" and one "Template under 2B-shaped leg gear" (the
+templates of the profile in use, the one picked above among them, or "Nothing"), a card with the listed leg gear as
+rows that name the item using each model, with arrows to move one up or down and a cross to take it out, the leg gear
+drawn now with "Add" (it goes to the bottom of the list), and "Remove the rule", which has to be held for a second.
+The order of the list is for the eye only: the rule treats the listed leg gear alike, and moving a row is no change to
+the setup. Each dropdown changes its own slot and leaves the other as it is. Until 2026-12-02 the first one traded the
+two templates when it picked the one of the second, which read as a swap nobody asked for once a rule could name one
+template for both.
 
 Templates that come in sets are switched with one press. A set is told by the ending in brackets of a template's name:
-with "Tall with hips" and "Tall" in the rule, and "Tall with hips (x1.5)" and "Tall (x1.5)" in the same profile, a
-"Template set" row appears above the two template dropdowns, with one chip for each choice ("Plain", "x1.5") and the
-one in use filled; a press moves both templates at once (the one, for a rule with none under listed leg gear), and the
-rows the rule lets go of are unticked as after any other pick. An ending is offered only when the profile holds exactly
-one template of that name for each of the rule's templates, and two different ones (for a rule that names one template
-for both, that template's namesake under the ending, again for both); no chip is filled while the rule's
-templates are none of the choices. A template without any edit (by Customize+'s own test for a bone it applies) that is
-no member of a set is a choice by itself, before the sets, under its own name: the rule names it for both kinds of leg
-gear, so it stays ticked and nothing is switched, which shows the body as the game makes it. Until 2026-12-02 this
-choice ticked the template under other leg gear and nothing under listed leg gear: the same body, with a tick and an
-untick at every change between the two kinds, and "Nothing" in the second dropdown where the user expected the
-template's name. A rule still written that way is shown as this choice (its chip is filled and the arrows step from
-it) and goes on switching as written until its chip is pressed, which rewrites it to name the template for both, as
-does the way back to it. To a saved setup the two forms are two rules, so a setup saved under the old form reads as
-changed until it is saved again. A set whose template has no edits and has nothing beside it is offered the same way,
-and a move between the two forms of one body keeps what was remembered. Two such templates of one name are not
-offered, and none is while no template of the profile has an edit. While the rule's templates lead to no set by their
-names (a template without edits; two templates of one name; two that are no set and whose names pair up under one
-ending at most), the sets shown are those of the last templates whose names did, as long as those still do: the row of
-chips stays as it was, with none filled unless a template without edits is the one in use, and a press on a set puts
-its pair back. Two templates that pair up under several endings count as a set family of their own, also when they
-were not meant as one. Until 2026-12-02 that held only for a template without edits, and two dropdown picks could
-leave the row with nothing but that template's chip. A rule file left in such a state by an earlier build has no such
-memory and shows that one chip until a pair is picked in the dropdowns. Two
-arrows in the row step one choice down or up the list (not from templates that are none of the choices), and "Back to
-..." trades the templates for the ones in use before the last change, so the same spot pressed again goes back and
-forth between two choices; the button keeps one width for a given list, so in a row wide enough for it the arrows do
-not move. The rule's file keeps both memories (`BeforeTemplate`, `BeforeListed`: the templates before the last change;
-`FamilyTemplate`, `FamilyListed`: the last templates whose names told the sets, while the ones in use tell
-none). They are hints: text that is no template id is dropped when the file is read, and they are no part of what a
-saved setup compares, though a saved setup's copy of the rule carries them. A press made while the rule is switched
-off changes only which templates the rule names: the ones it named before stay as they are ticked, also once it is
-switched on, and are unticked in Customize+. Until 2026-12-02 the sets were a dropdown, which took
-two presses and a move of the pointer for every change; that one drew as meant in the game on 2026-12-01 and its picks
-ran on 2026-12-02. The chips, the arrows and the way back ran in the game on 2026-12-02 (over 120 changes, every
-template let go of unticked). A rule that names one template for both ran in the game the same afternoon (read from
-the diagnostic log): ten such rules were set in the window without a fault line, a change to listed leg gear under one
-of them made no call, a pick of the second slot's template in the first dropdown gave that template for both instead
-of a trade, and the chips came back once the second dropdown held the first one's partner. How the row draws had not
-been seen when this was written.
+with "Tall with hips (x1.0)" and "Tall (x1.0)" in the rule, and "Tall with hips (x1.5)" and "Tall (x1.5)" in the same
+profile, a "Template set" row appears above the two dropdowns, with one chip for each ending and the one in use
+filled. A press puts both templates of that set in place, and the rows the rule lets go of are unticked as after any
+other pick.
+
+- **A set is the same two names, whatever the dropdowns hold.** The rule remembers the two templates the sets are
+  named after (`FamilyTemplate`, `FamilyListed` in its file). Every chip puts the template named like the first under
+  other leg gear and the one named like the second under listed leg gear, also when the dropdowns hold the same two the
+  other way round, one of them for both, or endings that differ. In such a state no chip is filled, and a press puts a
+  set back. Until 2026-12-02 a chip traded each slot's template for its namesake, so templates swapped by hand stayed
+  swapped through every set (the user: "no way do i want the opposite ... i was expecting pressing the chips to
+  correct me").
+- **Which names.** A new rule takes its own templates as soon as their names lead to sets. After that the memory moves
+  to the set a chip puts in place (the same names), to templates of other names picked in the dropdowns, or by hand:
+  while the dropdowns hold other names, or the same in another arrangement, a row "Name the sets after the templates
+  below" appears under the chips, says what a set puts where, and has to be held. The two templates are kept by id, so
+  renaming them changes nothing, and their names without the endings are kept beside them (`FamilyName`,
+  `FamilyListedName`): once the two themselves are deleted, any set of those names in the profile stands in. With no
+  namesake left, or names that no longer lead to sets, the rule's own names serve. A rule file without the memory
+  takes the rule's own templates at its first change, so one that holds the pair the other way round keeps it that way;
+  the way out is to pick the two in the dropdowns as they are meant and hold the row.
+- **What is offered.** An ending is offered only when the profile holds exactly one template of that name for each of
+  the two, and two different ones; for one template named for both, its namesake, again for both; for one template with
+  nothing beside it, its namesake alone.
+- **A template without any edit** (by Customize+'s own test for a bone it applies) that is no member of a set is a
+  choice by itself, before the sets, under its own name: the rule names it for both kinds of leg gear, so it stays
+  ticked and nothing is switched, which shows the body as the game makes it. A rule that names it with nothing beside
+  it (the form until 2026-12-02, which unticked and ticked it at every change between the two kinds of leg gear) is
+  shown as this choice and is rewritten by a press on its chip or by the way back; to a saved setup the two forms are
+  two rules. Two such templates of one name are not offered, and none is while no template of the profile has an edit.
+- **Arrows and the way back.** Two arrows step one choice down or up the list (not while no chip is filled), and "Back
+  to ..." trades the templates for the ones in use before the last change (`BeforeTemplate`, `BeforeListed`), so the
+  same spot pressed again goes back and forth between two choices; the button keeps one width for a given list.
+
+The memory fields are hints: text that is no template id is dropped from the id fields when the file is read, and none
+of them is part of what a saved setup compares, though a saved setup's copy of the rule carries them. A press made while the rule is
+switched off changes which templates the rule names and no row: the ones it named before stay as they are ticked, and
+are unticked at the first look after the rule is switched on, also when the user ticked one of them by hand in the
+meantime. Until 2026-12-02 they stayed ticked beside the new ones.
+
+What the tests cover: the decisions are in `LegRule.cs`, and `LegRuleProfileTests.cs` carries them out on a profile
+kept in memory with the functions the watcher calls (a press stores the rule, and the look that follows switches the
+rows and unticks what the rule let go of; the tests also leave that look out, so that several presses pile up before
+one). After every press of a chip, an arrow, the way back, a dropdown or the naming row, with the rule switched off and
+on and the leg gear changing in between, the ticked rows are exactly the template that `LegRules.Choices`, which fills
+the two dropdowns, gives for the leg gear drawn. The sets keep their arrangement unless a name from outside them is
+picked or the row is held, also when the remembered set is deleted. A run of 6,000 random steps over two families of
+names checks both. Not run there: the drawing of the window, the watcher's own path (`SetupWatcher.cs`: its calls to
+Customize+, a call that fails, a look that cannot read the leg gear). Those run only in the game, where each look
+reads the rows back and says so when they are not as the rule wants them.
+
+Seen in the game: the set dropdown that came before the chips (2026-12-01); the chips, the arrows and the way back over
+120 changes, every template let go of unticked (2026-12-02); a rule that names one template for both, ten of them set
+without a fault line and no call made at a change to listed leg gear (2026-12-02, from the diagnostic log). Not seen
+when this was written: how the row of chips draws, a chip putting right what the dropdowns hold the other way round,
+and the naming row.
+
 A rule made there starts switched off, so that one click cannot change how the character looks; the switch turns it
 on, and off again without losing it (the rows then stay as they are ticked). A dropdown of a rule that is on swaps
 rows: once the rule's own rows are as it wants them, the one it let go of is unticked. Left ticked it would stay in force
 beside the new one, since Customize+ gives a bone that two ticked templates edit to the one lower in the profile's
 list (`Armature.RebuildBoneTemplateBinding`, read in Customize+ 2.2.1.3). Apart from the removal, a change acts at
 once and asks nothing: it shows in the info bar when a setup is saved, and nowhere when none is. The rule is a file per character in the config folder (`legs-<content id>.json`:
-`On`, `Profile`, `Template`, `Listed`, `Models`, and the four memory fields of the template sets), read again when it
+`On`, `Profile`, `Template`, `Listed`, `Models`, and the memory fields of the template sets), read again when it
 changes on disk.
 
 With a rule on, the setup indicator checks that the rule works, not that one template is in use:
@@ -456,8 +475,9 @@ With a rule on, the setup indicator checks that the rule works, not that one tem
 - the info bar names the ticked rows, as without a rule.
 
 Limits: one rule per character. A rule that is switched off, removed or moved to another profile leaves its former
-templates as they were last ticked, and so does a template picked while the rule is switched off: switched on again,
-the rule ticks its new row beside the former one, which is then unticked in Customize+ by hand. A
+templates as they were last ticked. The rows a rule let go of while it was off are kept in memory only: after a reload
+of the plugin, a restart of the game, a change of character or a change of the rule's file on disk in between, a
+former template is still ticked beside the new one once the rule is on, and is unticked in Customize+ by hand. A
 profile that several of one's own characters use (assigned to each, or Customize+'s profile for "any character you are
 logged in with") is switched all the same, and the others then wear the body the last leg gear left. A switch reaches
 other players a moment after the gear does, since the two travel apart. Two game windows that have the

@@ -650,16 +650,16 @@ internal sealed class SetupWatcher : IDisposable
         }
     }
 
-    /// <summary>Writes this character's rule, or deletes it with null, and carries it out from the next frame on.</summary>
-    public void SetRule(LegRule? next)
+    /// <summary>Writes this character's rule, or deletes it with null, and carries it out from the next frame on.
+    /// <paramref name="nameSets"/>: the sets are to be named after this rule's own templates from now on.</summary>
+    public void SetRule(LegRule? next, bool nameSets = false)
     {
         try
         {
             Follow(DateTime.UtcNow);
             if (character == 0) return;
-            if (next is not null) next = LegRules.Remembering(rule, next, rows);
-            var dropped = ruleDropped.ToList();
-            dropped.AddRange(LegRules.Dropped(rule, next).Select(Guid.Parse));
+            if (next is not null) next = LegRules.Remembering(rule, next, rows, nameSets);
+            var (before, waiting) = (rule, ruleDropped.ConvertAll(id => id.ToString()));
             var path = RulePath(character);
             if (next is null) File.Delete(path);
             else
@@ -671,7 +671,7 @@ internal sealed class SetupWatcher : IDisposable
             }
             diag?.Invoke(next is null ? "legs: rule removed in the window" : "legs: rule set in the window; " + LegRules.LoadedTrace(next));
             LoadRule(character);
-            if (rule is { On: true }) ruleDropped.AddRange(dropped.Where(id => id != ruleTemplate && id != ruleListed).Distinct());
+            ruleDropped.AddRange(LegRules.ToLetGo(waiting, before, rule).Select(Guid.Parse));
             // looked at again at once, so the bar follows the click
             lastPoll = DateTime.MinValue;
         }

@@ -399,7 +399,7 @@ internal sealed class HelperWindow : IDisposable
                 DrawRule(setup, view);
             DrawOthers();
             if (view.Rule is not { } listed) return;
-            using (M3Card.Begin("##legsListed", "Listed leg gear", FontAwesomeIcon.ListUl))
+            using (M3Card.Begin("##legsListed", char.ToUpperInvariant(LegRules.Shaped[0]) + LegRules.Shaped[1..], FontAwesomeIcon.ListUl))
                 DrawListed(setup, view, listed);
         }
 
@@ -442,14 +442,14 @@ internal sealed class HelperWindow : IDisposable
             var (ids, chosen) = LegRules.Choices(view.Rows, fits, listed: false);
             var hint = view.Rule is null ? "Pick one to make a rule. It starts switched off."
                 : fits is null ? "The rule is for another profile. Picking one moves it here, switched off."
-                : "Ticked whenever the leg gear drawn is not in the list.";
+                : $"Ticked whenever the leg gear drawn is not {LegRules.Shape}.";
             if (RowCombo("Template under other leg gear", hint, ref chosen, ids.ConvertAll(Name), "Pick a template") && chosen >= 0 && chosen < ids.Count)
                 watch.SetRule(LegRules.Picked(view.Rule, profile, ids[chosen]));
             if (fits is null) return;
             var (others, other) = LegRules.Choices(view.Rows, fits, listed: true);
             var names = others.ConvertAll(id => id.Length == 0 ? "Nothing" : Name(id));
-            var swap = LegRules.OneTemplate(fits) ? "The same template, so nothing is switched." : "Ticked in its place while leg gear from the list is drawn.";
-            if (RowCombo("Template under listed leg gear", swap, ref other, names, "Not in this profile")
+            var swap = LegRules.OneTemplate(fits) ? "The same template, so nothing is switched." : $"Ticked in its place while {LegRules.Shaped} is drawn.";
+            if (RowCombo($"Template under {LegRules.Shaped}", swap, ref other, names, "Not in this profile")
                 && other >= 0 && other < others.Count)
                 watch.SetRule(fits with { Listed = others[other] });
         }
@@ -465,7 +465,7 @@ internal sealed class HelperWindow : IDisposable
             var backWidth = sets.Select(set => "Back to " + set.Label).Append("Back to " + LegRules.BackUnnamed)
                 .Max(text => M3Widgets.ButtonWidth(FontAwesomeIcon.ExchangeAlt, text));
             var (height, arrow, gap) = (M3Widgets.ButtonHeight, M3Widgets.IconButtonSize, M3.Space2);
-            var row = M3SettingRow.Begin("Template set", "One press for each. The arrows step through them.",
+            var row = M3SettingRow.Begin("Template set", "One press puts both templates of a set in place. The arrows step through them.",
                 new Vector2(backWidth + gap + arrow * 2f, height));
             LegRule? next = null;
             ImGui.SetCursorScreenPos(row.ControlPosition);
@@ -495,11 +495,16 @@ internal sealed class HelperWindow : IDisposable
             }
             ImGui.Unindent(indent);
             ImGui.Dummy(new Vector2(0f, M3.Space1));
-            if (next is not null) watch.SetRule(next);
+            // held, not pressed: it changes what every chip does
+            var named = LegRules.Renamable(rows, rule) is { } names
+                && M3Widgets.RowHoldButton("Name the sets after the templates below", "Hold to rename", LegRules.SetsLine(names.Template, names.Listed), icon: FontAwesomeIcon.Tags);
+            if (named) watch.SetRule(rule, nameSets: true);
+            else if (next is not null) watch.SetRule(next);
         }
 
         private static void DrawListed(SetupWatcher watch, SetupWatcher.LegsView view, LegRule rule)
         {
+            Muted($"Leg gear whose own model already has this shape. While one of these is drawn, the choice under \"Template under {LegRules.Shaped}\" applies.");
             if (rule.Models.Count == 0) Muted("None yet.");
             LegRule? next = null;
             for (var at = 0; at < rule.Models.Count; at++)
@@ -511,13 +516,13 @@ internal sealed class HelperWindow : IDisposable
                 ImGui.SameLine(0f, 0f);
                 if (M3Widgets.IconButton($"##legsDown{model}", FontAwesomeIcon.ArrowDown, "Move down", enabled: at < rule.Models.Count - 1)) next = LegRules.Moved(rule, model, 1);
                 ImGui.SameLine(0f, 0f);
-                if (M3Widgets.IconButton($"##legsOut{model}", FontAwesomeIcon.Times, "Take it out of the list")) next = LegRules.Without(rule, model);
+                if (M3Widgets.IconButton($"##legsOut{model}", FontAwesomeIcon.Times, "Remove it")) next = LegRules.Without(rule, model);
                 M3SettingRow.End(in row);
             }
             // one change a frame, applied after the rows are drawn
             if (next is not null) watch.SetRule(next);
             var addable = view.Legs is { } drawn && !rule.Models.Contains(drawn);
-            var why = view.Legs is null ? null : addable ? null : "It is in the list already.";
+            var why = view.Legs is null ? null : addable ? null : "It is among them already.";
             if (M3Widgets.RowButton("Drawn now: " + view.LegsLabel, "Add", why, M3ButtonStyle.Tonal, FontAwesomeIcon.Plus, addable) && view.Legs is { } add)
                 watch.SetRule(LegRules.With(rule, add));
         }
