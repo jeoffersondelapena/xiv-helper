@@ -234,15 +234,19 @@ public sealed class Plugin : IDalamudPlugin
         while (true)
         {
             reports = await framework.RunOnFrameworkThread(Probe);
-            var both = reports.iinact.Loaded && reports.iinact.Healthy && reports.browsingway.Loaded && reports.browsingway.Healthy;
+            // a parser that waits for its update will not answer however long the line is held back
+            var settled = reports.iinact.Waits
+                          || (reports.iinact.Loaded && reports.iinact.Healthy && reports.browsingway.Loaded && reports.browsingway.Healthy);
             var sinceLogin = (DateTime.UtcNow - started).TotalSeconds;
             double? sinceZone = zoneAfterLoginAt is { } z ? (DateTime.UtcNow - z).TotalSeconds : null;
             double? sinceChat = lastChatAt is { } c ? (DateTime.UtcNow - c).TotalSeconds : null;
-            if (LoginReport.ReadyToPrint(sinceLogin, sinceZone, sinceChat, both))
+            if (LoginReport.ReadyToPrint(sinceLogin, sinceZone, sinceChat, settled))
                 break;
             await Task.Delay(1000);
         }
-        var waitedOut = (DateTime.UtcNow - started).TotalSeconds >= LoginReport.HealthWaitSeconds;
+        var waitedOut = !reports.iinact.Waits && (DateTime.UtcNow - started).TotalSeconds >= LoginReport.HealthWaitSeconds;
+        // the line just said where the parser stands
+        iinactWaited = reports.iinact.Waits;
         var attention = ReadAttention();
         var line = LoginReport.Line(reports.iinact, reports.browsingway, attention, waitedOut);
         diag?.Write("login: " + line);
@@ -282,7 +286,7 @@ public sealed class Plugin : IDalamudPlugin
             {
                 try
                 {
-                    var did = await PluginControl.Load(pluginInterface, plugin);
+                    var did = await PluginControl.Load(pluginInterface, plugin, LoadNote);
                     log.Information($"XIV Helper: {plugin} {did}");
                     await framework.RunOnFrameworkThread(() => chat.Print($"XIV Helper: {plugin} {did}."));
                 }
@@ -321,6 +325,7 @@ public sealed class Plugin : IDalamudPlugin
         if ((now - lastReminderCheck).TotalSeconds < 60 || loginAt is not null || !clientState.IsLoggedIn)
             return;
         lastReminderCheck = now;
+        FollowUpdate();
         var attention = ReadAttention();
         var text = string.Join("\n", attention);
         if (notesSeen > 0 && attention.Count == 0)
@@ -417,6 +422,12 @@ public sealed class Plugin : IDalamudPlugin
         if (what != HelperCommand.OverlaysFix) return;
 
         var plan = Doctor.Plan(iinact, browsingway);
+        if (plan.Count == 0)
+        {
+            chat.Print($"XIV Helper: {Doctor.NothingToFix}.");
+            diag?.Write("plan: none, " + Doctor.NothingToFix);
+            return;
+        }
         chat.Print("XIV Helper: " + string.Join(", ", plan.Select(Doctor.Describe)) + ".");
         diag?.Write("plan: " + string.Join(", ", plan.Select(Doctor.Describe)));
         if (Interlocked.Exchange(ref busy, 1) != 0)
@@ -504,19 +515,88 @@ public sealed class Plugin : IDalamudPlugin
         switch (step)
         {
             case Step.LoadIinact:
-                chat.Print($"XIV Helper: IINACT {await PluginControl.Load(pluginInterface, "IINACT")}.");
+                chat.Print($"XIV Helper: IINACT {await PluginControl.Load(pluginInterface, "IINACT", LoadNote)}.");
                 break;
             case Step.RestartParser:
                 if (!iinactRestart.InvokeFunc(Reason))
                     chat.PrintError("XIV Helper: IINACT declined the restart (one is already running).");
                 break;
             case Step.LoadBrowsingway:
-                chat.Print($"XIV Helper: Browsingway {await PluginControl.Load(pluginInterface, "Browsingway")}.");
+                chat.Print($"XIV Helper: Browsingway {await PluginControl.Load(pluginInterface, "Browsingway", LoadNote)}.");
                 break;
             case Step.RestartRenderer:
                 if (!browsingwayRestart.InvokeFunc(Reason))
                     chat.PrintError("XIV Helper: Browsingway could not restart its renderer.");
                 break;
+        }
+    }
+
+    private string? gameVersion;
+    private bool gameVersionRead;
+    private bool iinactWaited;
+    private bool followFailed;
+
+    private void LoadNote(string note)
+    {
+        log.Warning("XIV Helper: " + note);
+        diag?.Write(note);
+    }
+
+    // read once: a running game does not change version
+    private string? GameVersion()
+    {
+        if (gameVersionRead) return gameVersion;
+        gameVersionRead = true;
+        var from = "Dalamud";
+        (var reached, gameVersion) = PluginControl.GameVersion(pluginInterface);
+        if (!reached)
+        {
+            from = "ffxivgame.ver beside the game";
+            try
+            {
+                var folder = Path.GetDirectoryName(Environment.ProcessPath);
+                gameVersion = folder is null ? null : File.ReadAllText(Path.Combine(folder, "ffxivgame.ver")).Trim();
+            }
+            catch (Exception) { gameVersion = null; }
+        }
+        diag?.Write(gameVersion is null
+            ? "game version: unknown, so a plugin built for an older one is not told apart from one that is merely not loaded"
+            : $"game version: {gameVersion} (from {from})");
+        return gameVersion;
+    }
+
+    /// <summary>Whether the plugin's build on disk is one this game refuses, with the version it names; null while that
+    /// cannot be told (no dev plugin, a manifest that is missing or half written, an unknown game version).</summary>
+    private (bool? Waits, string? Built) Waiting(string internalName)
+    {
+        try
+        {
+            if (GameVersion() is not { } game || PluginControl.DllPath(pluginInterface, internalName) is not { } dll) return (null, null);
+            if (!DevPlugin.TryApplicable(File.ReadAllText(Path.ChangeExtension(dll, ".json")), out var built)) return (null, null);
+            return (DevPlugin.Refused(built, game), built);
+        }
+        catch (Exception) { return (null, null); }
+    }
+
+    // once a minute: says when the update of a parser that could not load has arrived
+    private void FollowUpdate()
+    {
+        if (followFailed) return;
+        try
+        {
+            var loaded = PluginControl.State(pluginInterface, "IINACT");
+            // while it loads or unloads the answer is not in yet
+            bool? waits = loaded is "Unloaded" or "LoadError" ? Waiting("IINACT").Waits : null;
+            (iinactWaited, var arrived) = Doctor.Arrival(loaded == "Loaded", waits, iinactWaited);
+            if (!arrived) return;
+            chat.Print($"XIV Helper: IINACT's update for this game version is in place; /helper {Doctor.RepairWords} loads it.");
+            diag?.Write("IINACT: its update is in place and it is not loaded yet; said so");
+        }
+        catch (Exception ex)
+        {
+            followFailed = true;
+            log.Warning(ex, "XIV Helper: the update watch stopped");
+            diag?.Write($"update watch stopped: {ex.GetType().Name}: {ex.Message}");
         }
     }
 
@@ -531,7 +611,10 @@ public sealed class Plugin : IDalamudPlugin
         }
         catch (IpcNotReadyError)
         {
-            return Report.Absent($"not loaded ({PluginControl.State(pluginInterface, internalName)})");
+            var (waits, built) = Waiting(internalName);
+            return waits == true
+                ? Report.Absent(Doctor.WaitsLine(built, GameVersion()), waits: true)
+                : Report.Absent($"not loaded ({PluginControl.State(pluginInterface, internalName)})");
         }
         catch (Exception ex)
         {

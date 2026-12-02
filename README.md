@@ -19,6 +19,26 @@ Until 2026-12-01 `/helper` alone printed the overlays' state and the window, the
 `/helper` opens it, or closes it when it is open, and `/helper button` still only opens it. The words are parsed in
 `HelperCommands.cs` (tested).
 
+**A parser built for an older game version.** IINACT's manifest names the game version its build is for, and Dalamud
+loads no plugin whose manifest names an older one than the version the game window started with, whatever Dalamud's
+own version (to the player the refusal looks as if Dalamud itself had not been updated). After a game patch the parser
+is therefore off until its own update is in place. For a dev plugin the helper reads the manifest beside the plugin's
+DLL and compares it with the game version Dalamud holds, as Dalamud's `GameVersion` would (the game's `ffxivgame.ver`
+stands in only when this Dalamud build keeps that value where the helper does not find it). While the build on disk is the older one it says so in the login line and in
+`/helper overlays` ("cannot load yet: its build is for game ..., this is ..."); the login line is not held back for
+it, and the advice to use `/helper overlays fix` is left out unless the command has something else to do (a
+Browsingway that is not loaded is still loaded; one that runs is not restarted without its parser). Once a build that
+is not for an older version is on disk and the parser is still unloaded, one chat line says the update is in place and
+names the command: at the first look, a minute apart, that finds it so after the login line or a look in the same
+login found it waiting. Nothing loads the parser by itself. A look that cannot tell (a manifest half written, a load under way) changes nothing. The line also comes
+when the parser was switched off by hand while it waited, and the command then loads it all the same. Before a load of
+a plugin that is not loaded, the helper has Dalamud read the manifest again, as Dalamud's own installer does
+(`LocalDevPlugin.ReloadManifest`): Dalamud keeps the manifest it read until a reload or that installer's switch, so
+until 2026-12-02 the repair was refused on the manifest of the build that had been replaced. A manifest that cannot be
+read again is written to the diagnostic log and the load goes by the old one. The decisions are in `DevPlugin.cs` and
+`Doctor` (tested); the reading, the chat line and the load after an update had not run in the game when this was
+written, since they need a game patch.
+
 ## The window
 
 `/helper` opens one resizable window with a sidebar on the left and a page for each part: "Rotation button" under

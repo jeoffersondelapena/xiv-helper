@@ -37,7 +37,9 @@ public static class LoginReport
         {
             var parser = iinact.Loaded ? (iinact.Healthy ? "healthy" : "unwell") : iinact.Status;
             var suffix = waitedOut ? $" (still not ready after {HealthWaitSeconds:F0} s)" : "";
-            parts.Add($"IINACT {parser} | Browsingway {browsingway.Status}{suffix}; use /helper {Doctor.RepairWords}");
+            // no advice the command could not follow
+            var advice = Doctor.Plan(iinact, browsingway).Count == 0 ? "" : $"; use /helper {Doctor.RepairWords}";
+            parts.Add($"IINACT {parser} | Browsingway {browsingway.Status}{suffix}{advice}");
         }
         parts.AddRange(attention);
         var line = "XIV Helper: attention. " + string.Join(" ", parts.Select(p => p.TrimEnd('.') + "."));

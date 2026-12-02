@@ -7,6 +7,23 @@ public class LoginReportTests
     private static readonly Report Parser = new(true, true, "scan thread fine");
 
     [Fact]
+    public void A_parser_that_waits_for_its_update_is_said_so_without_the_repair_advice()
+    {
+        var waits = Report.Absent(Doctor.WaitsLine("2026.11.03.0000.0000", "2026.11.25.0000.0000"), waits: true);
+        var line = LoginReport.Line(waits, new Report(true, false, "overlays ready on port 10501"), new List<string>());
+        Assert.Contains("IINACT cannot load yet: its build is for game 2026.11.03.0000.0000", line);
+        Assert.DoesNotContain("overlays fix", line);
+    }
+
+    [Fact]
+    public void The_repair_advice_stays_while_the_command_has_something_to_do()
+    {
+        var waits = Report.Absent(Doctor.WaitsLine("2026.11.03.0000.0000", "2026.11.25.0000.0000"), waits: true);
+        Assert.Contains("use /helper overlays fix", LoginReport.Line(waits, Report.Absent("not loaded (Unloaded)"), new List<string>()));
+        Assert.Contains("use /helper overlays fix", LoginReport.Line(Parser, new Report(true, false, "renderer down"), new List<string>()));
+    }
+
+    [Fact]
     public void Prints_after_the_zone_lines_settled_and_both_answered()
     {
         Assert.True(LoginReport.ReadyToPrint(sinceLogin: 12, sinceZone: 6, sinceChat: 10, bothHealthy: true));
@@ -50,6 +67,7 @@ public class LoginReportTests
         Assert.Contains("IINACT unwell", line);
         Assert.Contains("/helper overlays fix", line);
         Assert.Contains("IINACT not loaded", LoginReport.Line(Report.Absent("not loaded"), Fine, new List<string>()));
+        Assert.Contains("use /helper overlays fix", LoginReport.Line(Report.Absent("not loaded"), Fine, new List<string>()));
     }
 
     [Fact]

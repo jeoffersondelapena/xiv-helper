@@ -17,8 +17,9 @@ internal static class PluginControl
         return type.GetProperty("State", Any)?.GetValue(plugin)?.ToString() ?? "unknown";
     }
 
-    /// <summary>Reload a loaded plugin, or load one that is not; returns what was done.</summary>
-    public static async Task<string> Load(IDalamudPluginInterface pluginInterface, string internalName)
+    /// <summary>Reload a loaded plugin, or load one that is not; returns what was done. note hears what went wrong on
+    /// the way without stopping the load.</summary>
+    public static async Task<string> Load(IDalamudPluginInterface pluginInterface, string internalName, Action<string>? note = null)
     {
         var (plugin, type) = Find(pluginInterface, internalName)
                              ?? throw new InvalidOperationException($"{internalName} is not in Dalamud's plugin list");
@@ -31,6 +32,12 @@ internal static class PluginControl
             return "reloaded";
         }
 
+        // Dalamud keeps the manifest it read: a build placed since would be judged by the manifest it replaced
+        try { DevPlugin.RereadManifest(plugin); }
+        catch (Exception ex)
+        {
+            note?.Invoke($"{internalName}: its manifest could not be read again ({(ex.InnerException ?? ex).Message}); the load goes by the one Dalamud holds");
+        }
         var load = type.GetMethods(Any).FirstOrDefault(m => m.Name == "LoadAsync")
                    ?? throw new InvalidOperationException("this Dalamud build has no LoadAsync");
         var args = load.GetParameters().Select(DefaultArgument).ToArray();
@@ -49,6 +56,23 @@ internal static class PluginControl
         if (parameter.HasDefaultValue)
             return parameter.DefaultValue;
         return parameter.ParameterType.IsValueType ? Activator.CreateInstance(parameter.ParameterType) : null;
+    }
+
+    /// <summary>The game version Dalamud judges plugins by, the one this game window started with. Reached is false when
+    /// this Dalamud build keeps it elsewhere; a version of null was reached and means Dalamud refuses no plugin for it.</summary>
+    public static (bool Reached, string? Version) GameVersion(IDalamudPluginInterface pluginInterface)
+    {
+        try
+        {
+            var dalamud = pluginInterface.GetType().Assembly;
+            var type = dalamud.GetType("Dalamud.Dalamud");
+            var service = type is null ? null : dalamud.GetType("Dalamud.Service`1")?.MakeGenericType(type);
+            var instance = service?.GetMethod("Get", Any, Type.EmptyTypes)?.Invoke(null, null);
+            var start = instance is null ? null : type!.GetProperty("StartInfo", Any)?.GetValue(instance);
+            var version = start?.GetType().GetProperty("GameVersion", Any);
+            return version is null ? (false, null) : (true, version.GetValue(start)?.ToString());
+        }
+        catch (Exception) { return (false, null); }
     }
 
     /// <summary>The DLL a dev plugin was loaded from, or null when it is not a dev plugin or not installed.</summary>
