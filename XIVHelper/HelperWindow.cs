@@ -554,7 +554,9 @@ internal sealed class HelperWindow : IDisposable
             using (M3Card.Begin("##setupBar", "Info bar", FontAwesomeIcon.InfoCircle))
             {
                 var showName = view.ShowName;
-                if (M3Widgets.RowSwitch("Name the template in the info bar", ref showName, "Adds the Customize+ template in use to the setup entry.")) setup.SetShowName(showName);
+                if (M3Widgets.RowSwitch("Name the template in the info bar", ref showName,
+                        "The setup entry is then the Customize+ template in use: in the bar's own colour while all is as saved, orange once something changed."))
+                    setup.SetShowName(showName);
             }
         }
 

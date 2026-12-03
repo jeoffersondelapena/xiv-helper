@@ -317,11 +317,14 @@ server info bar whether the live state still matches it:
 | `Setup ...` | from a login until the first look, and while a difference is waited out: nothing is called changed in the first 20 s after a login, a load of this plugin, or a load or unload of Penumbra or Customize+, since a difference then may only be a plugin still starting |
 
 With "Name the template in the info bar" ticked in the window (on by default, kept in `setup-name.txt`, which every
-game window follows) the entry also names the Customize+ template in use, cut to 28 characters: `Setup OK: <name>` or
-`Setup changed: <name>`. It is the template (or templates, joined by "+") of the profile in use right now, so beside
-`Setup changed` it can be another one than the saved setup's; with Customize+ switched off or its hooks failed there
-is none to name. The name is shown and never compared, and renaming a template is no change. The tooltip names it in
-full.
+game window follows) the entry is the name of the Customize+ template in use, cut to 28 characters, in place of the
+words: in the bar's own colour for `Setup OK` and in orange for `Setup changed`. Until 2026-12-03 the words came
+first (`Setup OK: <name>`); the colour already told the two apart, so they went at the user's request. The words stay
+where there is no name to show: with the switch off, with no template in use, and for `Setup ?` and `Setup ...`,
+which never carry a name. It is the template (or templates, joined by "+") of the profile in use right now, so in
+orange it can be another one than the saved setup's; with Customize+ switched off or its hooks failed there
+is none to name. The name is shown and never compared, and renaming a template is no change. The tooltip says the
+verdict in words and names the template in full.
 
 A character without a saved setup has no entry. The setup is saved and forgotten in the window (`/helper`): "Save the
 current state..." reads the state, asks first with the exact changes the save would keep, and writes what it showed;

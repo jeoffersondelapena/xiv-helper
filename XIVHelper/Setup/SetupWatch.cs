@@ -390,7 +390,7 @@ public static class SetupWatch
     }
 
     /// <summary>The info bar text and its UIColor row (0: the bar's own colour). With <paramref name="template"/> the
-    /// Customize+ template in use right now is named after the verdict, cut to a length the bar can carry.</summary>
+    /// Customize+ template in use right now stands for the verdict, cut to a length the bar can carry.</summary>
     public static (string Text, ushort Colour) Bar(SetupVerdict verdict, string? template = null)
     {
         var (text, colour) = verdict switch
@@ -403,7 +403,8 @@ public static class SetupWatch
         };
         // named only beside a verdict that was reached: while waiting or half blind the name may be as unsure as the rest
         var named = verdict is SetupVerdict.Ok or SetupVerdict.Changed && !string.IsNullOrWhiteSpace(template);
-        return named ? ($"{text}: {Short(template!.Trim())}", colour) : (text, colour);
+        // the name alone: its colour already tells the two verdicts apart, and the tooltip spells them out
+        return named ? (Short(template!.Trim()), colour) : (text, colour);
     }
 
     public static string Short(string name)

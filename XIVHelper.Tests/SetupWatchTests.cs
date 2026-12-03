@@ -427,8 +427,12 @@ public class SetupWatchTests
     [Fact]
     public void The_bar_can_name_the_template_in_use_and_cuts_a_long_name()
     {
-        Assert.Equal(("Setup OK: Tall", (ushort)0), SetupWatch.Bar(SetupVerdict.Ok, "Tall"));
-        Assert.Equal(("Setup changed: Other body", SetupWatch.ChangedColour), SetupWatch.Bar(SetupVerdict.Changed, " Other body "));
+        // the name alone, told apart by its colour
+        Assert.Equal(("Tall", (ushort)0), SetupWatch.Bar(SetupVerdict.Ok, "Tall"));
+        Assert.Equal(("Other body", SetupWatch.ChangedColour), SetupWatch.Bar(SetupVerdict.Changed, " Other body "));
+        Assert.Equal(("Tall", SetupWatch.ChangedColour), SetupWatch.Bar(SetupVerdict.Changed, "Tall"));
+        Assert.NotEqual(SetupWatch.Bar(SetupVerdict.Ok, "Tall").Colour, SetupWatch.Bar(SetupVerdict.Changed, "Tall").Colour);
+        // without a name the words stay: nothing else would say which it is
         Assert.Equal(("Setup OK", (ushort)0), SetupWatch.Bar(SetupVerdict.Ok, null));
         Assert.Equal(("Setup OK", (ushort)0), SetupWatch.Bar(SetupVerdict.Ok, "  "));
         Assert.Equal(("", (ushort)0), SetupWatch.Bar(SetupVerdict.Hidden, "Tall"));
@@ -437,7 +441,7 @@ public class SetupWatchTests
         Assert.Equal(("Setup ?", SetupWatch.UnknownColour), SetupWatch.Bar(SetupVerdict.Unknown, "Tall"));
         var longName = new string('a', SetupWatch.NameLength + 10);
         var shown = SetupWatch.Bar(SetupVerdict.Ok, longName).Text;
-        Assert.Equal("Setup OK: " + new string('a', SetupWatch.NameLength - 3) + "...", shown);
+        Assert.Equal(new string('a', SetupWatch.NameLength - 3) + "...", shown);
         Assert.Equal(new string('b', SetupWatch.NameLength), SetupWatch.Short(new string('b', SetupWatch.NameLength)));
         // a character made of two units is not cut in half
         var paired = new string('c', SetupWatch.NameLength - 4) + "\U0001F407" + new string('c', 10);
