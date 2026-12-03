@@ -248,14 +248,18 @@ public class JobRanksTests
         Assert.Equal("today", JobRanks.Age(Read, Read.AddDays(-3)));
         Assert.False(JobRanks.Stale(Read, Read.AddDays(13)));
         Assert.True(JobRanks.Stale(Read, Read.AddDays(14)));
-        Assert.Equal("2 Dec 2026", JobRanks.When(Read));
+        Assert.Equal("2 Dec 2026, 10:00", JobRanks.When(Read));
+        Assert.Equal("2 Dec 2026, 23:05", JobRanks.When(new DateTime(2026, 12, 2, 23, 5, 0, DateTimeKind.Local)));
+        // a reading stamped in UTC, as the file has it, is told in this computer's time
+        var stamped = new DateTime(2026, 12, 2, 16, 0, 55, DateTimeKind.Utc);
+        Assert.Equal(stamped.ToLocalTime().ToString("d MMM yyyy, HH:mm", System.Globalization.CultureInfo.InvariantCulture), JobRanks.When(stamped));
     }
 
     [Fact]
     public void The_tooltip_says_what_when_and_how_old()
     {
-        Assert.Equal("The two best jobs of each role in A raid.\nRead from FF Logs on 2 Dec 2026 (today).\nClick for the whole list.", JobRanks.Tooltip(Whole(), Read));
-        Assert.Equal("The two best jobs of each role in A raid.\nRead from FF Logs on 2 Dec 2026 (20 days ago). The numbers are old.\nClick for the whole list.",
+        Assert.Equal("The two best jobs of each role in A raid.\nRead from FF Logs on 2 Dec 2026, 10:00 (today).\nClick for the whole list.", JobRanks.Tooltip(Whole(), Read));
+        Assert.Equal("The two best jobs of each role in A raid.\nRead from FF Logs on 2 Dec 2026, 10:00 (20 days ago). The numbers are old.\nClick for the whole list.",
             JobRanks.Tooltip(Whole(), Read.AddDays(20)));
     }
 
@@ -272,11 +276,11 @@ public class JobRanksTests
     [Fact]
     public void The_log_says_what_was_loaded()
     {
-        Assert.Equal("ranks: 21 jobs read on 2 Dec 2026 (login); bar D:VPR|BLM, T:DRK|PLD, H:SGE|WHM", JobRanks.LoadedTrace(Whole(), Rows(Whole()), null, "login"));
+        Assert.Equal("ranks: 21 jobs read on 2 Dec 2026, 10:00 (login); bar D:VPR|BLM, T:DRK|PLD, H:SGE|WHM", JobRanks.LoadedTrace(Whole(), Rows(Whole()), null, "login"));
         var odd = Reading(("Viper", 2), ("Geomancer", 1));
-        Assert.Equal("ranks: 2 jobs read on 2 Dec 2026 (at load); bar D:VPR; 1 of them no job of this game", JobRanks.LoadedTrace(odd, Rows(odd), null, "at load"));
+        Assert.Equal("ranks: 2 jobs read on 2 Dec 2026, 10:00 (at load); bar D:VPR; 1 of them no job of this game", JobRanks.LoadedTrace(odd, Rows(odd), null, "at load"));
         var strange = Reading(("Geomancer", 1));
-        Assert.Equal("ranks: 1 job read on 2 Dec 2026 (at load); bar empty; 1 of them no job of this game", JobRanks.LoadedTrace(strange, Rows(strange), null, "at load"));
+        Assert.Equal("ranks: 1 job read on 2 Dec 2026, 10:00 (at load); bar empty; 1 of them no job of this game", JobRanks.LoadedTrace(strange, Rows(strange), null, "at load"));
         Assert.Equal("ranks: no file (at load)", JobRanks.LoadedTrace(null, Array.Empty<RankRow>(), null, "at load"));
         Assert.Equal("ranks: the job rankings could not be read (x) (login)", JobRanks.LoadedTrace(null, Array.Empty<RankRow>(), JobRanks.Unreadable("x"), "login"));
     }

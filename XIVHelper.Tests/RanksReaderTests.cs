@@ -99,7 +99,7 @@ public sealed class RanksReaderTests : IDisposable
         Write(("Samurai", 3), ("Scholar", 2));
         Assert.True(reader.Follow(now.AddSeconds(1), true));
         Assert.Equal("D:SAM, H:SCH", Bar(reader));
-        Assert.Equal("ranks: 2 jobs read on 2 Dec 2026 (login); bar D:SAM, H:SCH", said[^1]);
+        Assert.Equal("ranks: 2 jobs read on 2 Dec 2026, 10:00 (login); bar D:SAM, H:SCH", said[^1]);
     }
 
     [Fact]
@@ -119,7 +119,7 @@ public sealed class RanksReaderTests : IDisposable
     {
         Write(("Viper", 94));
         var reader = Reader();
-        Assert.Contains("on 2 Dec 2026 (today).\n", reader.Entry(true, BarStyle.Letters, read)!.Value.Tooltip);
+        Assert.Contains("on 2 Dec 2026, 10:00 (today).\n", reader.Entry(true, BarStyle.Letters, read)!.Value.Tooltip);
         Assert.Contains("(3 days ago).\n", reader.Entry(true, BarStyle.Letters, read.AddDays(3))!.Value.Tooltip);
         Assert.Contains("(15 days ago). The numbers are old.\n", reader.Entry(true, BarStyle.Letters, read.AddDays(15))!.Value.Tooltip);
     }
@@ -144,7 +144,7 @@ public sealed class RanksReaderTests : IDisposable
         Later(reader);
         Assert.Null(reader.Error);
         Assert.Equal("D:MNK", Bar(reader));
-        Assert.Equal("ranks: 1 job read on 2 Dec 2026 (read again after a failure); bar D:MNK", said[^1]);
+        Assert.Equal("ranks: 1 job read on 2 Dec 2026, 10:00 (read again after a failure); bar D:MNK", said[^1]);
     }
 
     [Fact]

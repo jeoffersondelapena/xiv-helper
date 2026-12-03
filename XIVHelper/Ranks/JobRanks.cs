@@ -209,7 +209,8 @@ public static class JobRanks
         var days => $"{days} days ago",
     };
 
-    public static string When(DateTime read) => read.ToLocalTime().ToString("d MMM yyyy", CultureInfo.InvariantCulture);
+    // with the time of day: the page is worked out anew about daily, so two readings of one day can differ
+    public static string When(DateTime read) => read.ToLocalTime().ToString("d MMM yyyy, HH:mm", CultureInfo.InvariantCulture);
 
     public static string Number(double value) => value.ToString("0.00", CultureInfo.InvariantCulture);
 

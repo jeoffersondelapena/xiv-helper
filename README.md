@@ -604,7 +604,7 @@ file caught half written), and the reason goes to the log once.
 
 **The page.** "Best of each role" names the first two DPS, tanks and healers. "All jobs" is the whole list from the
 highest score down: the place among all jobs, the job, its role with its place in the role, the score and the max.
-"Where the numbers are from" gives the raid, the filters, the day of the reading with its age, and a button that opens
+"Where the numbers are from" gives the raid, the filters, the day and time of the reading with its age, and a button that opens
 the page in the computer's browser (only a web address is handed over). A reading of fourteen days or more gets a
 warning, since the page covers two weeks. "Info bar" holds the entry's switch and its style.
 
@@ -612,7 +612,7 @@ warning, since the page covers two weeks. "Info bar" holds the entry's switch an
 The other style drops the letters and colours each pair by its role, red for DPS, blue for tanks and green for healers
 (UIColor rows 539, 526 and 570, each one colour on every theme): `VPR|BLM DRK|PLD SGE|WHM`, eight characters shorter.
 A role with one job names one, a role with none is left out, and without any job of the game there is no entry. The
-tooltip names the raid, the day of the reading and its age. A click opens the window on the page. The switch and the
+tooltip names the raid, the day and time of the reading and its age. A click opens the window on the page. The switch and the
 style are kept in `settings.json` (`RanksInBar`, `RanksBar`), so every game window follows.
 
 Jobs are matched by name however it is spaced ("Dark Knight", "DarkKnight"). Roles and three-letter names come from
@@ -625,6 +625,6 @@ and compares the entry, the window's lines and every row's place with places wor
 changes, breaks, is mended or goes, a login, the switch and the style, and a run of 300 random states). `RanksWatcher.cs`
 (the game's job table, the login, the entry itself) and the drawing of the page run only in the game. Each load of the
 file, each change of the entry's text, its hiding and each click on it goes to the diagnostic log (`ranks: 21 jobs
-read on 2 Dec 2026 (login); bar D:VPR|BLM, ...`). Ran in the game on 2026-12-03 (diagnostic log): the entry in both
+read on 2 Dec 2026, 23:40 (login); bar D:VPR|BLM, ...`). Ran in the game on 2026-12-03 (diagnostic log): the entry in both
 styles, its switch off and on, and clicks on it. How the page and the entry look was not checked against a picture.
 (2026-12-03)
