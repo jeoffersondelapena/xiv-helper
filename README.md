@@ -742,14 +742,17 @@ lines (the banner, the line under the button, what is said without a key and ove
 `RanksRefresher.cs` and tested there; the drawing itself is not. Breaking the code one way at a time (112 ways)
 was noticed by the tests every time.
 
-The plugin's own code read the real service outside the game twice on 2026-12-03, into a scratch folder: ten and
-seven seconds, 2100 parses a boss, the same order of the jobs both times (`D:SAM|VPR, T:DRK|PLD, H:WHM|SGE`), and a
-login right after the second asked nothing. `RanksWatcher.cs` (the game's job table, the login, the look at the file
-the moment a reading ends, the entry itself, and Dalamud's own way of connecting for the requests) and the drawing of
-the page run only in the game. The
-file route ran in the game on 2026-12-03 (diagnostic log): the entry in both styles, its switch off and on, and clicks
-on it. The reading from the API had not run in the game when this was written, and how the page and the entry look
-was not checked against a picture.
+The plugin's own code read the real service outside the game twice on 2026-12-03, into a scratch folder: ten and seven
+seconds, 2100 parses a boss, the same order of the jobs both times (`D:SAM|VPR, T:DRK|PLD, H:WHM|SGE`), and a login
+right after the second asked nothing. `RanksWatcher.cs` (the game's job table, the login, the look at the file the
+moment a reading ends, the entry itself, and Dalamud's own way of connecting for the requests) and the drawing of the
+page run only in the game. The file route ran in the game on 2026-12-03 (diagnostic log): the entry in both styles,
+its switch off and on, and clicks on it. The reading from the API ran in the game that evening, in two windows (their
+diagnostic logs): a login read the tier in six seconds and the entry changed with it, the other window's login eight
+minutes later asked nothing, a press of "Refresh" read again in five seconds, and the other window showed those
+numbers two seconds after. The reads FF Logs said were used went 0, 105 and 210, and the numbers were those read
+outside the game. Two windows asking in the same seconds were not tried, and how the page and the entry look was not
+checked against a picture.
 
 Each load of the file, each change of the entry's text, its hiding and each click goes to the diagnostic log (`ranks:
 21 jobs read on 3 Dec 2026, 17:59 (login); bar D:SAM|VPR, ...`), and so does each step of a reading (`ranks api:

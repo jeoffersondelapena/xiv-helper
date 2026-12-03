@@ -107,7 +107,7 @@ internal sealed class RanksWatcher : IDisposable
         var ended = !ReferenceEquals(state, seen) && !state.Busy;
         seen = state;
         // also when the file is as it was: the tooltip tells the reading's age
-        if (reader.Follow(now, login ? "login" : ended ? "FF Logs was asked" : null)) Show();
+        if (reader.Follow(now, login ? "login" : ended ? "a reading ended" : null)) Show();
     }
 
     // English names whatever the client's language: the file names the jobs as FF Logs does
