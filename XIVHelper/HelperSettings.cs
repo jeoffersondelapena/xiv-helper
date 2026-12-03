@@ -174,6 +174,8 @@ public sealed class SettingsStore
 {
     public const double FollowSeconds = 5;
     public const int MoveTries = 3;
+    // on the frame thread
+    public const int MovePauseMs = 2;
 
     private enum Trouble
     {
@@ -275,8 +277,11 @@ public sealed class SettingsStore
                     File.Move(draft, path, overwrite: true);
                     return;
                 }
-                // the other window holds the file for the moment of its read
-                catch (IOException) when (attempt < MoveTries) { }
+                // a window reading the file: refused as in use or as no access
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException && attempt < MoveTries)
+                {
+                    Thread.Sleep(MovePauseMs);
+                }
             }
         }
         catch

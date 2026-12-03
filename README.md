@@ -83,7 +83,8 @@ apart get the name twice. A page a later build adds follows the saved ones, and 
 passed over. Every game window looks at the file every five seconds, and a change is made on what the file holds at
 that moment, so a second window does not write an older order back. The file is written beside itself (a draft per
 game window) and moved into place, so the other window never reads half of it; a move the other window's read holds
-up is tried three times (the hold-up itself is taken from how Windows shares files and was not tried under Wine).
+up is tried three times with a pause of two thousandths of a second, whether it is refused as a file in use or as no
+access (the hold-up itself is taken from how Windows shares files and was not tried under Wine).
 What goes wrong with the file is said on the page, each case in its own words. A file whose text cannot be read: the
 defaults are in use and the next change replaces it. A file that cannot be opened: the defaults are in use, a change
 made meanwhile stays in memory and is not written, since the file may hold an order worth keeping, and the file is
@@ -551,17 +552,103 @@ names it (code 0)`).
 
 ## Job rankings
 
-The "Job rankings" page lists the jobs by damage as the statistics page of [FF Logs](https://www.fflogs.com) ranks
-them, and an info bar entry names the two best of each role.
+The "Job rankings" page lists the jobs by damage as [FF Logs](https://www.fflogs.com) has them, and an info bar entry
+names the two best of each role. The numbers are in `job-ranks.json` in the plugin's config folder, and there are two
+ways they get there: the plugin asks FF Logs' API with the player's own key, or the file is made by hand from the
+site's statistics page. The window and the info bar follow the file either way: when the plugin loads, at every login,
+when this window's own reading from FF Logs ends, and within five seconds of the file changing.
 
-FF Logs gives its pages to browsers only: a request from a program is answered with a check for a human (HTTP 403 for
-the statistics page, for the table it loads and for the API's documentation, 2026-12-02), and getting past that check
-is not something this plugin does. The site's API (v2) has the best parses of each job but not this table. So the
-plugin fetches nothing. It reads `job-ranks.json` from its config folder: when it loads, at every login, and within
-five seconds of the file changing.
+**With a key the plugin reads FF Logs itself.** At every login, when it loads on a character already in the game, and
+when "Refresh" on the page is pressed. FF Logs' pages answer a program with a check for a human, which this plugin
+does not answer; its API (v2) is made for programs and wants a client of the player's own:
 
-**Making the file.** Open the statistics page in a browser, set its filters, and run this in the browser's console.
-It puts the file's text on the clipboard; save that as `job-ranks.json` in the plugin's config folder.
+1. Open <https://www.fflogs.com/api/clients/> and create a client. Name: `XIV Helper`, redirect URL:
+   `http://localhost` (any other name does too; nothing here uses the redirect).
+2. Put the client id on the first line of `fflogs-key.txt` in the plugin's config folder and the client secret on the
+   second. FF Logs' ids are UUIDs (36 characters) and its secrets forty letters and digits, and the plugin takes the
+   first word of each shape wherever it stands: labels, quotes, punctuation around a value, notes, a web address and
+   the order of the two do not matter. An older key left in the file above the new one would be the one taken. Should
+   FF Logs change those shapes, the first two lines that hold a word of 16 characters or more made of letters, digits,
+   `-` and `_` are taken, the last such word of each.
+
+The key is read from that file at each refresh. The token FF Logs gives for it is kept in memory only, and neither
+reaches the log, the page or the rankings file (tested). The page says within five seconds whether the file holds a
+key, and "Refresh" is greyed out with the reason while it does not.
+
+**What is asked.** One opening question, then one question a boss:
+
+- The opening question gets FF Logs' zones, its jobs and what the key has spent this hour. The tier is the newest zone
+  that has a difficulty named "Savage" for eight players. That is not simply the newest zone with a savage difficulty:
+  The Forked Tower has one for 48 players and the criterion and deep dungeons for four (FF Logs' list, 2026-12-03).
+  So a new tier is followed without a new build, and the page names the tier it shows.
+- For each boss of the tier, every job's leaderboard by aDPS: `characterRankings(specName: ..., metric: dps,
+  difficulty: <savage>, partition: <the first default one>)`. `dps` is aDPS: for fights that are on both the `dps` and
+  the `rdps` list the amount is the aDPS the other list gives and not the raw number, and the site's "Rank by aDPS"
+  page for one job and boss showed the same first, middle and last amounts as the API (both checked 2026-12-03). The
+  first default partition is the one of the JP, NA, EU and OC servers ("Standard Comps (7.5)"); the other two default
+  ones hold the Chinese and Korean servers (the regions of their rows, the same day).
+- A job FF Logs gives no list for on any boss is left out and named in the line under the button; it answers a job
+  its leaderboards do not have with `Invalid class and spec specified.` (seen for a made-up job, 2026-12-03). A job
+  it gives a list for on one boss and none on another ends the reading: the ranking would be made of half its bosses.
+  A list with a row that has no amount above zero counts as no list, since part of a list would move its middle.
+
+**The score.** A leaderboard's first page is a job's 100 best parses on that boss. The job's number for the boss is
+the middle one of them (the median), measured against the best job's middle, which counts 100. The score in the list
+is the average of that over the bosses the job is listed on, and "aDPS" is the average of the middles themselves. A
+boss nobody is listed on counts for nothing, and the line under the tier's name says how many bosses count. A job no
+boss lists is left out. In a tier's first weeks a job may have parses on some bosses only; its score is then the
+average over those, and the "aDPS" column is left out for every job until each is listed on every boss that counts,
+since averages over different bosses are no column to compare.
+
+This ranks the jobs by what their best players do. It is not the statistics page's measure (a percentile of all
+parses of two weeks), so the two can order the jobs differently: on 2026-12-03 the page had the Sage ahead of the
+White Mage and the leaderboards the other way round. A job many people play has its 100 best parses drawn from more
+of them, which should lift it a little against a job few play (how a top 100 behaves; not measured here).
+
+**The allowance.** FF Logs counts a key's use by the hour: 1000 points, of which 250 may be leaderboard reads, for a
+new key without a subscription (the API's own `rateLimitData`, 2026-12-03). A refresh is one read per job and boss,
+105 for 21 jobs and five bosses (measured: one read, one point), so two fit in an hour. Four things keep to that:
+
+- Before the first read the plugin compares what is left with what the refresh takes, and when it does not cover it
+  nothing is read; the page says how much is left and in how many minutes the allowance is whole again.
+- A login within 30 minutes of the reading in the file does not ask again, so two game windows that log in together
+  ask once. "Refresh" always asks.
+- A reading that fails once the bosses are being read (a tier without parses yet, a boss that cannot be read, no
+  answer in time) is not made again by a login in the next 30 minutes, in either window: FF Logs has counted reads by
+  then, or may have. The page says so with the reason of that failure, and "Refresh" asks. A failure before that (no
+  connection, the key, the allowance, the opening question) has spent nothing and is tried again at the next login.
+- One window reads at a time: it holds `job-ranks.lock` in the config folder open meanwhile. The other waits for it,
+  up to two minutes, and then takes what the first made of it: its numbers, or the reason it failed. A press that
+  waited does not read again for numbers that are seconds old; when the first came to nothing (it was unloaded, or
+  failed before any read) the one that waited reads. The lock file stays in the folder, and its text is the time and
+  the reason of the failure that is remembered, or nothing. A window that ends, however it ends, lets go of it with
+  everything else it has open, so there is nothing to clear away. That one window's open file keeps the other out is
+  how Windows shares files and how the tests see it on macOS; two windows asking in the same seconds were not tried
+  under Wine, and if it did not hold there, both would read and each would write a whole file.
+
+An answer says what was spent before its own question. The second refresh of 2026-12-03 ended on an answer that said
+84 reads were used, and a question twenty minutes later said 105; the first had ended 21 short in the same way. So the
+line under the button adds the last boss's lists to what its answer says: every list FF Logs sent, also one that
+could not be used. Whether a job it refuses with an error costs a read is not known, and that is not counted.
+
+**When it fails.** The file is replaced only when the tier, every boss, every job's list and the scores were read;
+otherwise it stays as it was, the page shows a banner with the reason and the time, and the numbers below are the
+earlier ones. The banner goes when newer numbers are on the page, which is the other window's reading. The reasons
+are worded for the player: the key was not accepted (`invalid_client`), the allowance, FF Logs' HTTP status with its
+message, a check for a human (not answered, and not tried again), no answer within 40 seconds, FF Logs out of reach,
+an answer that is not what the API gives, or numbers that could not be written. A token FF Logs no longer knows is
+asked for once more (it answers such a token with HTTP 404). A window that reads the file in the moment it is
+replaced holds the replacing up; that is tried five times, a tenth of a second apart (not tested: macOS, where the
+tests run, never refuses it). An unload in the middle ends the reading, lets the lock go and is no failure: the next
+login reads.
+
+**What is kept of an answer.** The leaderboards name players. The plugin takes each parse's amount and counts the
+regions for its log line, and nothing else of an answer is kept, logged or written (tested with a name in the fake
+answers).
+
+**The file by hand.** Without a key, or to show the statistics page's own numbers: open the statistics page in a
+browser, set its filters, and run this in the browser's console. It puts the file's text on the clipboard; save that
+as `job-ranks.json` in the plugin's config folder. With a key in place the next reading from the API replaces it.
 
 ```js
 (() => {
@@ -590,10 +677,10 @@ It puts the file's text on the clipboard; save that as `job-ranks.json` in the p
 The numbers are the page's own. "Score" is the column the page sorts by: with "All Percentiles" chosen that is the
 75th percentile, the upper edge of each job's box in the chart (read in the page's script, 2026-12-02). "Max" is the
 page's highest number for the job and may be left out. `View` holds the filters as the page words them and `Read` the
-moment of the reading, in UTC (a time without `Z` or an offset is taken as this computer's own). The script stops without copying
-anything when a job has no name or no score above zero, so a page laid out differently does not give a file of zeros.
-It ran on the live page on 2026-12-02, and the plugin's own code read what it made. The file looks like this (numbers
-made up):
+moment of the reading, in UTC (a time without `Z` or an offset is taken as this computer's own). The script stops
+without copying anything when a job has no name or no score above zero, so a page laid out differently does not give a
+file of zeros. It ran on the live page on 2026-12-02, and the plugin's own code read what it made. The file looks like
+this (numbers made up); one from the API has `Dps` in place of `Max`:
 
 ```json
 {
@@ -615,28 +702,56 @@ first. While the file cannot be read it is read again every five seconds, also w
 file caught half written), and the reason goes to the log once.
 
 **The page.** "Best of each role" names the first two DPS, tanks and healers. "All jobs" is the whole list from the
-highest score down: the place among all jobs, the job, its role with its place in the role, the score and the max.
-"Where the numbers are from" gives the raid, the filters, when it was read in everyday words ("Today at 12:00 AM", "Yesterday at 11:40 PM", "Nov 28 at 9:15 PM" with its age), and a button that opens
-the page in the computer's browser (only a web address is handed over). A reading of fourteen days or more gets a
-warning, since the page covers two weeks. "Info bar" holds the entry's switch and its style.
+highest score down: the place among all jobs, the job, its role with its place in the role, the score, and the aDPS (a
+reading from the API) or the max (one by hand). "Where the numbers are from" gives the tier with what was read of it,
+when it was read in everyday words ("Today at 12:00 AM", "Yesterday at 11:40 PM", "Nov 28 at 9:15 PM" with its age),
+the "Refresh" button with how this window's last reading went ("Read today at 5:59 PM: 21 jobs on 5 bosses of ...; 137
+of this hour's 250 leaderboard reads are used."), and a button that opens the site's own aDPS rankings of the tier in
+the computer's browser (only a web address is handed over). That line is said over the reading's own numbers: once
+others are on the page (the other window's reading, a file put there by hand) it says when FF Logs is asked instead,
+and without a key it says why FF Logs cannot be asked, whatever went before. A reading of fourteen days or more gets a
+warning. "Info bar" holds the entry's switch and its style.
 
 **The info bar entry.** `D:VPR|BLM, T:DRK|PLD, H:SGE|WHM`: for DPS, tanks and healers the best job, then the second.
 The other style drops the letters and colours each pair by its role, red for DPS, blue for tanks and green for healers
 (UIColor rows 539, 526 and 570, each one colour on every theme): `VPR|BLM DRK|PLD SGE|WHM`, eight characters shorter.
 A role with one job names one, a role with none is left out, and without any job of the game there is no entry. The
-tooltip names the raid and says when it was read in the same words; the log keeps the date and time in full. A click opens the window on the page. The switch and the
-style are kept in `settings.json` (`RanksInBar`, `RanksBar`), so every game window follows.
+tooltip names the tier and says when it was read in the same words; the log keeps the date and time in full. A click
+opens the window on the page. The switch and the style are kept in `settings.json` (`RanksInBar`, `RanksBar`), so
+every game window follows.
 
 Jobs are matched by name however it is spaced ("Dark Knight", "DarkKnight"). Roles and three-letter names come from
 the game's own job table, read in English whatever the client's language, so a job the file names and the game does
 not list is shown without a role and counts for none. Jobs of one score keep the file's order.
 
-The ranking, the entry's text and the checks on the file are in `JobRanks.cs` (tested: one test makes 400 random lists
-and compares the entry, the window's lines and every row's place with places worked out from the scores alone).
-`RanksReader.cs` follows the file and says what the entry is (tested on files in a folder: a file that turns up,
-changes, breaks, is mended or goes, a login, the switch and the style, and a run of 300 random states). `RanksWatcher.cs`
-(the game's job table, the login, the entry itself) and the drawing of the page run only in the game. Each load of the
-file, each change of the entry's text, its hiding and each click on it goes to the diagnostic log (`ranks: 21 jobs
-read on 2 Dec 2026, 23:40 (login); bar D:VPR|BLM, ...`). Ran in the game on 2026-12-03 (diagnostic log): the entry in both
-styles, its switch off and on, and clicks on it. How the page and the entry look was not checked against a picture.
-(2026-12-03)
+**Where the code is, and what was checked.** The ranking, the entry's text and the checks on the file are in
+`JobRanks.cs` (tested: one test makes 400 random lists and compares the entry, the window's lines and every row's
+place with places worked out from the scores alone). `RanksReader.cs` follows the file and says what the entry is
+(tested on files in a folder: a file that turns up, changes, breaks, is mended or goes, a login, the switch and the
+style, and a run of 300 random states). `Fflogs.cs` holds what is asked and what is made of the answers (tested on FF
+Logs' own opening answer of 2026-12-03 cut down to thirteen zones, on answers with errors, and on 300 random sets of
+leaderboards against scores worked out in the test). `FflogsClient.cs` sends the questions and `RanksRefresher.cs`
+runs a reading; both are tested against a stand-in for FF Logs that takes only the right key, token, measure,
+difficulty and partition: 40 random sets of leaderboards end in the file and the info bar entry they give, one set
+worked out on paper ends in the scores worked out, and the cases above (no key, a wrong one, the allowance, each kind
+of failure at the opening question and at a boss, a job without a list on every boss or on one, the login gap, a
+failure that is remembered and one that is not, two windows (the second
+waits and takes the first's numbers or its failure, reads when the first came to nothing, and gives up when its
+patience is over), a lock file left behind, an unload) each leave the file and the folder as they should. The page's
+lines (the banner, the line under the button, what is said without a key and over newer numbers) are made in
+`RanksRefresher.cs` and tested there; the drawing itself is not. Breaking the code one way at a time (112 ways)
+was noticed by the tests every time.
+
+The plugin's own code read the real service outside the game twice on 2026-12-03, into a scratch folder: ten and
+seven seconds, 2100 parses a boss, the same order of the jobs both times (`D:SAM|VPR, T:DRK|PLD, H:WHM|SGE`), and a
+login right after the second asked nothing. `RanksWatcher.cs` (the game's job table, the login, the look at the file
+the moment a reading ends, the entry itself, and Dalamud's own way of connecting for the requests) and the drawing of
+the page run only in the game. The
+file route ran in the game on 2026-12-03 (diagnostic log): the entry in both styles, its switch off and on, and clicks
+on it. The reading from the API had not run in the game when this was written, and how the page and the entry look
+was not checked against a picture.
+
+Each load of the file, each change of the entry's text, its hiding and each click goes to the diagnostic log (`ranks:
+21 jobs read on 3 Dec 2026, 17:59 (login); bar D:SAM|VPR, ...`), and so does each step of a reading (`ranks api:
+started (login)`, the tier with the allowance, a line a boss with its parses, time, size and regions, and how it
+ended). (2026-12-03)

@@ -234,7 +234,7 @@ internal sealed class HelperWindow : IDisposable
                     SettingsFile.ButtonPage => new M3Page(id, page.Label, FontAwesomeIcon.Crosshairs, page.Section,
                         "A hotbar button that shows whether Rotation Solver Reborn runs, and switches it.", DrawButton),
                     SettingsFile.RanksPage => new M3Page(id, page.Label, FontAwesomeIcon.ChartBar, page.Section,
-                        "The jobs by damage, as FF Logs' statistics rank them.", DrawRanks),
+                        "The jobs by damage, from FF Logs.", DrawRanks),
                     SettingsFile.SetupPage => new M3Page(id, page.Label, FontAwesomeIcon.UserCheck, page.Section,
                         "Whether this character's mods and Customize+ edits are still as saved.", DrawSetup, badge: Badge),
                     SettingsFile.LegsPage => new M3Page(id, page.Label, FontAwesomeIcon.Socks, page.Section,
@@ -366,18 +366,22 @@ internal sealed class HelperWindow : IDisposable
                 return;
             }
             var view = ranks.Look();
+            var now = DateTime.Now;
             if (view.Error is { } broken) Note("##ranksBroken", Sentence(broken), M3Severity.Error, FontAwesomeIcon.ExclamationTriangle);
+            if (RanksRefresher.Banner(view.Refresh, view.File is not null, now) is { } failed)
+                Note("##ranksFailed", failed, M3Severity.Warning, FontAwesomeIcon.ExclamationTriangle);
             if (view.File is not { } file)
             {
                 if (view.Error is null)
-                    M3Widgets.EmptyState("##ranksNone", "No rankings yet", $"They are read from {JobRanks.FileName} in this plugin's config folder, and that file is not there.",
+                    M3Widgets.EmptyState("##ranksNone", "No rankings yet",
+                        view.KeyWhy is null ? "Refresh reads them from FF Logs." : $"They are read from FF Logs once {Fflogs.KeyFile} holds a key, or from a {JobRanks.FileName} made by hand.",
                         FontAwesomeIcon.ChartBar);
+                using (M3Card.Begin("##ranksSource", "Where the numbers are from", FontAwesomeIcon.Database))
+                    DrawRefresh(view, now);
                 return;
             }
-            var now = DateTime.Now;
             if (JobRanks.Stale(file.Read, now))
-                Note("##ranksOld", $"These numbers were read {JobRanks.Age(file.Read, now)}. The page they come from covers two weeks, so they are out of date.",
-                    M3Severity.Warning, FontAwesomeIcon.HourglassHalf);
+                Note("##ranksOld", $"These numbers were read {JobRanks.Age(file.Read, now)}, so they are out of date.", M3Severity.Warning, FontAwesomeIcon.HourglassHalf);
             using (M3Card.Begin("##ranksTop", "Best of each role", FontAwesomeIcon.Trophy))
             {
                 foreach (var role in JobRanks.BarOrder)
@@ -387,13 +391,11 @@ internal sealed class HelperWindow : IDisposable
                 DrawRankTable(view.Rows);
             using (M3Card.Begin("##ranksSource", "Where the numbers are from", FontAwesomeIcon.Database))
             {
-                M3Widgets.RowValue("Page", file.Title.Length > 0 ? file.Title : "FF Logs", file.View.Length > 0 ? file.View : null);
+                M3Widgets.RowValue("From", file.Title.Length > 0 ? file.Title : "FF Logs", file.View.Length > 0 ? file.View : null);
                 M3Widgets.RowValue("Read", Moment.Alone(file.Read, now), JobRanks.Days(file.Read, now) < 2 ? null : Sentence(JobRanks.Age(file.Read, now)));
-                if (JobRanks.Link(file) is { } link && M3Widgets.RowButton("FF Logs", "Open the page", "In this computer's browser.", M3ButtonStyle.Tonal, FontAwesomeIcon.ExternalLinkAlt))
+                DrawRefresh(view, now);
+                if (JobRanks.Link(file) is { } link && M3Widgets.RowButton("On FF Logs", "Open the page", "In this computer's browser.", M3ButtonStyle.Tonal, FontAwesomeIcon.ExternalLinkAlt))
                     Dalamud.Utility.Util.OpenLink(link);
-                ImGui.Dummy(new Vector2(0f, M3.Space1));
-                Muted($"FF Logs gives its pages to browsers only, so this plugin does not fetch them. The numbers are those of {JobRanks.FileName} in the plugin's config folder, "
-                      + "and the window and the info bar follow that file when it changes. The README tells how the file is made.");
             }
             using (M3Card.Begin("##ranksBar", "Info bar", FontAwesomeIcon.InfoCircle))
             {
@@ -408,6 +410,21 @@ internal sealed class HelperWindow : IDisposable
             }
         }
 
+        private void DrawRefresh(RanksWatcher.View view, DateTime now)
+        {
+            if (M3Widgets.RowButton("Read FF Logs again", view.Refresh.Busy ? "Reading" : "Refresh", RanksRefresher.Under(view.Refresh, view.KeyWhy, now), M3ButtonStyle.Tonal,
+                    FontAwesomeIcon.Sync, view.KeyWhy is null && !view.Refresh.Busy))
+                ranks?.Refresh();
+            ImGui.Dummy(new Vector2(0f, M3.Space1));
+            Muted(view.KeyWhy is null
+                ? $"The plugin asks FF Logs with the key in {Fflogs.KeyFile}, at every login and when Refresh is pressed. For each boss of the newest savage tier it takes every "
+                  + "job's 100 best parses by aDPS. A job's score on a boss is the middle one of them against the best job's, which counts 100, and the list holds the average "
+                  + "over the bosses. Only those numbers are kept, no player's name."
+                : $"With a key the plugin reads FF Logs itself, at every login and when Refresh is pressed: make an API client at fflogs.com/api/clients and put its id on the "
+                  + $"first line of {Fflogs.KeyFile} in this plugin's config folder and its secret on the second. Without one the numbers are those of {JobRanks.FileName}, "
+                  + "made by hand as the README tells.");
+        }
+
         private static Vector4? Tone(JobRole? role)
         {
             if (role is not { } known) return null;
@@ -419,14 +436,19 @@ internal sealed class HelperWindow : IDisposable
 
         private static void DrawRankTable(IReadOnlyList<RankRow> rows)
         {
+            // a reading by hand has a Max and no aDPS, one from the API the other way round
+            var (damage, highest) = (rows.Any(row => row.Dps is not null), rows.Any(row => row.Max is not null));
             var width = MathF.Max(1f, ImGui.GetContentRegionAvail().X - M3Card.RightInset);
             using var style = M3Table.PushStyle();
-            if (!ImGui.BeginTable("##ranksTable", 5, ImGuiTableFlags.RowBg | ImGuiTableFlags.SizingStretchProp | ImGuiTableFlags.PadOuterX, new Vector2(width, 0f))) return;
+            if (!ImGui.BeginTable("##ranksTable", 4 + (damage ? 1 : 0) + (highest ? 1 : 0), ImGuiTableFlags.RowBg | ImGuiTableFlags.SizingStretchProp | ImGuiTableFlags.PadOuterX,
+                    new Vector2(width, 0f)))
+                return;
             ImGui.TableSetupColumn("#", ImGuiTableColumnFlags.WidthStretch, 0.6f);
             ImGui.TableSetupColumn("Job", ImGuiTableColumnFlags.WidthStretch, 3f);
             ImGui.TableSetupColumn("Role", ImGuiTableColumnFlags.WidthStretch, 1.6f);
             ImGui.TableSetupColumn("Score", ImGuiTableColumnFlags.WidthStretch, 1.2f);
-            ImGui.TableSetupColumn("Max", ImGuiTableColumnFlags.WidthStretch, 1.2f);
+            if (damage) ImGui.TableSetupColumn("aDPS", ImGuiTableColumnFlags.WidthStretch, 1.4f);
+            if (highest) ImGui.TableSetupColumn("Max", ImGuiTableColumnFlags.WidthStretch, 1.2f);
             ImGui.TableNextRow(ImGuiTableRowFlags.Headers);
             ImGui.TableNextColumn();
             M3Table.Header("#", "Place among all jobs");
@@ -435,9 +457,17 @@ internal sealed class HelperWindow : IDisposable
             ImGui.TableNextColumn();
             M3Table.Header("Role", "The role, and the job's place within it");
             ImGui.TableNextColumn();
-            M3Table.Header("Score", "The number the page ranks the jobs by");
-            ImGui.TableNextColumn();
-            M3Table.Header("Max", "The page's highest number for the job");
+            M3Table.Header("Score", "The number the jobs are ranked by");
+            if (damage)
+            {
+                ImGui.TableNextColumn();
+                M3Table.Header("aDPS", "Damage a second in the middle of the job's 100 best parses, averaged over the bosses");
+            }
+            if (highest)
+            {
+                ImGui.TableNextColumn();
+                M3Table.Header("Max", "The page's highest number for the job");
+            }
             foreach (var row in rows)
             {
                 ImGui.TableNextRow();
@@ -449,8 +479,16 @@ internal sealed class HelperWindow : IDisposable
                 M3Table.CenteredText(row.Role is null ? JobRanks.RoleName(null) : $"{JobRanks.RoleName(row.Role)} {row.RoleRank}", Tone(row.Role));
                 ImGui.TableNextColumn();
                 M3Table.CenteredText(JobRanks.Number(row.Score));
-                ImGui.TableNextColumn();
-                M3Table.CenteredText(row.Max is { } max ? JobRanks.Number(max) : "");
+                if (damage)
+                {
+                    ImGui.TableNextColumn();
+                    M3Table.CenteredText(row.Dps is { } dps ? JobRanks.Damage(dps) : "");
+                }
+                if (highest)
+                {
+                    ImGui.TableNextColumn();
+                    M3Table.CenteredText(row.Max is { } max ? JobRanks.Number(max) : "");
+                }
             }
             ImGui.EndTable();
             if (JobRanks.Unknown(rows) is > 0 and var unknown)

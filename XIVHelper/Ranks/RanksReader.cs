@@ -26,12 +26,13 @@ public sealed class RanksReader
         Load("at load");
     }
 
-    /// <summary>Reads the file again at a login, and every few seconds when it changed. True when it looked.</summary>
-    public bool Follow(DateTime now, bool login)
+    /// <summary>Reads the file again at once for the reason given, else every few seconds when it changed. True when
+    /// it looked.</summary>
+    public bool Follow(DateTime now, string? atOnce = null)
     {
-        if (login)
+        if (atOnce is not null)
         {
-            Load("login");
+            Load(atOnce);
             return true;
         }
         if ((now - lastCheck).TotalSeconds < FollowSeconds) return false;

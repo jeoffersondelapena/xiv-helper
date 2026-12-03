@@ -28,6 +28,9 @@
 		<Compile Include="..\XIVHelper\Setup\LegRule.cs" Link="LegRule.cs" />
 		<Compile Include="..\XIVHelper\Ranks\JobRanks.cs" Link="JobRanks.cs" />
 		<Compile Include="..\XIVHelper\Ranks\RanksReader.cs" Link="RanksReader.cs" />
+		<Compile Include="..\XIVHelper\Ranks\Fflogs.cs" Link="Fflogs.cs" />
+		<Compile Include="..\XIVHelper\Ranks\FflogsClient.cs" Link="FflogsClient.cs" />
+		<Compile Include="..\XIVHelper\Ranks\RanksRefresher.cs" Link="RanksRefresher.cs" />
 		<Compile Include="..\XIVHelper\HelperSettings.cs" Link="HelperSettings.cs" />
 	</ItemGroup>
 

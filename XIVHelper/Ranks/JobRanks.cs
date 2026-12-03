@@ -29,10 +29,10 @@ public sealed record JobScore
     [JsonRequired]
     public double Score { get; init; }
     public double? Max { get; init; }
+    public double? Dps { get; init; }
 }
 
-/// <summary>One reading of a statistics page. FF Logs serves its pages to browsers only, so the reading is made
-/// outside the game and this file carries it in.</summary>
+/// <summary>One reading of FF Logs: made by the plugin through the API, or by hand from a statistics page.</summary>
 public sealed record RanksFile
 {
     [JsonRequired]
@@ -46,7 +46,7 @@ public sealed record RanksFile
 
 /// <summary>A job's place among all jobs and among those of its role. A job the game does not list has no role
 /// and no place in one.</summary>
-public sealed record RankRow(int Rank, string Name, string Abbreviation, JobRole? Role, int RoleRank, double Score, double? Max);
+public sealed record RankRow(int Rank, string Name, string Abbreviation, JobRole? Role, int RoleRank, double Score, double? Max, double? Dps = null);
 
 public static class JobRanks
 {
@@ -54,7 +54,7 @@ public static class JobRanks
     public const string FileName = "job-ranks.json";
     public const string BarTitle = "XIV Helper job ranks";
     public const int BarJobs = 2;
-    // the page's own window is two weeks: older than that, none of what was read is still on it
+    // the statistics page's own window, and long enough for a patch to move the jobs
     public const int StaleDays = 14;
     // UIColor rows: one blue, one green and one red on every theme (game tables, 2026-12-02)
     public const ushort TankColour = 526;
@@ -95,7 +95,8 @@ public static class JobRanks
         foreach (var job in file.Jobs)
         {
             if (job is null || string.IsNullOrWhiteSpace(job.Job) || Key(job.Job).Length == 0) return "a job in it has no name";
-            if (!double.IsFinite(job.Score) || job.Max is { } max && !double.IsFinite(max)) return $"a number of {job.Job.Trim()} is no number";
+            if (!double.IsFinite(job.Score) || job.Max is { } max && !double.IsFinite(max) || job.Dps is { } dps && !double.IsFinite(dps))
+                return $"a number of {job.Job.Trim()} is no number";
             if (!seen.Add(Key(job.Job))) return $"it lists {job.Job.Trim()} twice";
         }
         return null;
@@ -128,7 +129,7 @@ public static class JobRanks
             jobs.TryGetValue(Key(job.Job), out var known);
             var place = 0;
             if (known is not null) place = places[known.Role] = places.GetValueOrDefault(known.Role) + 1;
-            rows.Add(new RankRow(rows.Count + 1, known?.Name ?? job.Job.Trim(), known?.Abbreviation ?? "", known?.Role, place, job.Score, job.Max));
+            rows.Add(new RankRow(rows.Count + 1, known?.Name ?? job.Job.Trim(), known?.Abbreviation ?? "", known?.Role, place, job.Score, job.Max, job.Dps));
         }
         return rows;
     }
@@ -210,6 +211,8 @@ public static class JobRanks
     };
 
     public static string Number(double value) => value.ToString("0.00", CultureInfo.InvariantCulture);
+
+    public static string Damage(double value) => value.ToString("#,0", CultureInfo.InvariantCulture);
 
     public static string Tooltip(RanksFile file, DateTime now)
     {

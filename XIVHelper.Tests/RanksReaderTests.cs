@@ -43,7 +43,7 @@ public sealed class RanksReaderTests : IDisposable
     private RanksReader Reader() => new(FilePath, Jobs, said.Add);
 
     // the plugin's look a few seconds on
-    private void Later(RanksReader reader) => Assert.True(reader.Follow(now = now.AddSeconds(RanksReader.FollowSeconds), false));
+    private void Later(RanksReader reader) => Assert.True(reader.Follow(now = now.AddSeconds(RanksReader.FollowSeconds)));
 
     private static string? Bar(RanksReader reader, bool inBar = true, BarStyle style = BarStyle.Letters)
         => reader.Entry(inBar, style, DateTime.Now) is { } entry ? JobRanks.BarText(entry.Parts) : null;
@@ -77,7 +77,7 @@ public sealed class RanksReaderTests : IDisposable
         Later(reader);
         Write(("Viper", 94), ("Monk", 90), ("Paladin", 60));
         // asked again too soon: the file is not looked at
-        Assert.False(reader.Follow(now.AddSeconds(RanksReader.FollowSeconds - 1), false));
+        Assert.False(reader.Follow(now.AddSeconds(RanksReader.FollowSeconds - 1)));
         Assert.Null(Bar(reader));
         Later(reader);
         Assert.Equal("D:VPR|MNK, T:PLD", Bar(reader));
@@ -97,7 +97,7 @@ public sealed class RanksReaderTests : IDisposable
         var reader = Reader();
         Later(reader);
         Write(("Samurai", 3), ("Scholar", 2));
-        Assert.True(reader.Follow(now.AddSeconds(1), true));
+        Assert.True(reader.Follow(now.AddSeconds(1), "login"));
         Assert.Equal("D:SAM, H:SCH", Bar(reader));
         Assert.Equal("ranks: 2 jobs read on 2 Dec 2026, 10:00 (login); bar D:SAM, H:SCH", said[^1]);
     }
@@ -190,7 +190,7 @@ public sealed class RanksReaderTests : IDisposable
                     whole++;
                     break;
             }
-            if (random.Next(5) == 0) Assert.True(reader.Follow(now = now.AddSeconds(1), true));
+            if (random.Next(5) == 0) Assert.True(reader.Follow(now = now.AddSeconds(1), "login"));
             else Later(reader);
             var inBar = random.Next(4) != 0;
             Assert.Equal(inBar ? expected : null, Bar(reader, inBar));

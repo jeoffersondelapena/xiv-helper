@@ -1,23 +1,29 @@
+using System.Net;
 using Dalamud.Game;
 using Dalamud.Game.Gui.Dtr;
 using Dalamud.Game.Text.SeStringHandling;
+using Dalamud.Networking.Http;
 using Dalamud.Plugin;
 using Dalamud.Plugin.Services;
 
 namespace XIVHelper.Ranks;
 
-/// <summary>Game side of <see cref="RanksReader"/>: the game's job table, the login, and the entry in the server info
-/// bar. Frame thread only.</summary>
+/// <summary>Game side of <see cref="RanksReader"/> and <see cref="RanksRefresher"/>: the game's job table, the login,
+/// and the entry in the server info bar. Frame thread only.</summary>
 internal sealed class RanksWatcher : IDisposable
 {
-    public sealed record View(RanksFile? File, string? Error, IReadOnlyList<RankRow> Rows, bool InBar, BarStyle Style);
+    public sealed record View(RanksFile? File, string? Error, IReadOnlyList<RankRow> Rows, bool InBar, BarStyle Style, RefreshState Refresh, string? KeyWhy);
 
     private readonly IDtrBarEntry entry;
     private readonly IClientState clientState;
     private readonly SettingsStore settings;
     private readonly Action<string>? diag;
     private readonly RanksReader reader;
+    private readonly HappyEyeballsCallback connect;
+    private readonly FflogsClient client;
+    private readonly RanksRefresher refresher;
     private bool loggedIn;
+    private RefreshState seen;
     private string shownText = "";
     private string shownTooltip = "";
     private BarStyle shownStyle;
@@ -31,30 +37,60 @@ internal sealed class RanksWatcher : IDisposable
         this.settings = settings;
         this.diag = diag;
         // before the entry is taken: a throw here leaves nothing behind
-        reader = new RanksReader(Path.Combine(pluginInterface.ConfigDirectory.FullName, JobRanks.FileName), JobRanks.Table(GameJobs(data)), diag);
+        var folder = pluginInterface.ConfigDirectory.FullName;
+        reader = new RanksReader(Path.Combine(folder, JobRanks.FileName), JobRanks.Table(GameJobs(data)), diag);
         loggedIn = clientState.IsLoggedIn;
         entry = dtrBar.Get(JobRanks.BarTitle);
         try
         {
             entry.Shown = false;
             entry.OnClick = _ => Clicked();
+            // Dalamud's own way to connect: an address family that leads nowhere does not hold the request up
+            connect = new HappyEyeballsCallback();
+            client = new FflogsClient(new SocketsHttpHandler { AutomaticDecompression = DecompressionMethods.All, ConnectCallback = connect.ConnectCallback });
+            refresher = new RanksRefresher(folder, client, diag);
+            seen = refresher.State;
             Show();
         }
         catch
         {
             entry.Remove();
+            refresher?.Dispose();
+            client?.Dispose();
+            connect?.Dispose();
             throw;
         }
         settings.Changed += Show;
+        // loaded on a character already in the game, the plugin has missed that login
+        if (loggedIn) refresher.Start(login: true, "loaded in the game");
     }
 
     public void Dispose()
     {
         settings.Changed -= Show;
         entry.Remove();
+        DropClient();
     }
 
-    public View Look() => new(reader.Reading, reader.Error, reader.Rows, settings.Current.RanksInBar, settings.Current.RanksBar);
+    private void DropClient()
+    {
+        refresher.Dispose();
+        client.Dispose();
+        connect.Dispose();
+    }
+
+    // the state the tick last saw: the file was read with it
+    public View Look()
+        => new(reader.Reading, reader.Error, reader.Rows, settings.Current.RanksInBar, settings.Current.RanksBar,
+            RanksRefresher.Shown(seen, reader.Reading?.Read), refresher.KeyWhy(DateTime.Now));
+
+    /// <summary>Asks FF Logs again now; false while a reading is under way.</summary>
+    public bool Refresh()
+    {
+        var started = refresher.Start(login: false, "pressed");
+        diag?.Invoke($"ranks: Refresh pressed{(started ? "" : " while a reading was under way")}");
+        return started;
+    }
 
     public void SetInBar(bool on) => settings.Change(current => current with { RanksInBar = on }, $"job ranks in the info bar {(on ? "on" : "off")}");
 
@@ -65,8 +101,13 @@ internal sealed class RanksWatcher : IDisposable
         var inGame = clientState.IsLoggedIn;
         var login = inGame && !loggedIn;
         loggedIn = inGame;
+        if (login) refresher.Start(login: true, "login");
+        // a reading that ended is said over its own numbers, so the file is read at once
+        var state = refresher.State;
+        var ended = !ReferenceEquals(state, seen) && !state.Busy;
+        seen = state;
         // also when the file is as it was: the tooltip tells the reading's age
-        if (reader.Follow(now, login)) Show();
+        if (reader.Follow(now, login ? "login" : ended ? "FF Logs was asked" : null)) Show();
     }
 
     // English names whatever the client's language: the file names the jobs as FF Logs does
