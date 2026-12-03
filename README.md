@@ -766,8 +766,11 @@ numbers two seconds after. The reads FF Logs said were used went 0, 105 and 210,
 outside the game. Two windows asking in the same seconds were not tried in the game (under Wine outside it they
 were, see "One window reads at a time" above). A reload at 8:49 PM and a press at 8:51 PM, with 40 of the hour's
 reads left, each ended after the opening question and spent nothing; both were shown as failures, which was changed
-that evening. The page was checked against two screenshots of the same evening (the banner, the three cards, the
-table, the "Refresh" row, the info bar's settings) and is drawn as meant; the entry in the info bar is in neither.
+that evening. The change ran in the game at 9:12 PM: a reload's reading and one press used 210 reads, and two more
+presses were each not asked, with the line under the button naming 10:12 PM and no banner (diagnostic log and
+screenshots). The page was checked against four screenshots of that evening (the banner of before, the three cards,
+the table, the "Refresh" row, the info bar's settings, the entry in the info bar in role colours) and is drawn as
+meant.
 
 Each load of the file, each change of the entry's text, its hiding and each click goes to the diagnostic log (`ranks:
 21 jobs read on 3 Dec 2026, 17:59 (login); bar D:SAM|VPR, ...`), and so does each step of a reading (`ranks api:
