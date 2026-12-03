@@ -52,7 +52,7 @@ internal sealed class HelperWindow : IDisposable
             M3Brand.Name = Product;
             M3Brand.FallbackIcon = FontAwesomeIcon.LifeRing;
             asking = new Asking(setup, log, diag);
-            main = new Main(rsrButton, setup, ranks, settings, asking, settings.PageOrder, command =>
+            main = new Main(rsrButton, setup, ranks, settings, asking, settings.PageOrder, diag, command =>
             {
                 var taken = run?.Invoke(command) ?? false;
                 diag?.Invoke($"window: {command} sent ({(taken ? "taken" : "no plugin took it")})");
@@ -92,7 +92,12 @@ internal sealed class HelperWindow : IDisposable
         main.OpenAndRestore();
     }
 
-    private void OnSettings() => orderChanged = true;
+    private void OnSettings()
+    {
+        orderChanged = true;
+        // here and not only when the page draws: a folded window draws nothing
+        main.DropStaleDraft();
+    }
 
     private void Reorder()
     {
@@ -117,7 +122,9 @@ internal sealed class HelperWindow : IDisposable
     {
         main.Toggle();
         // at once: with the interface hidden no frame is drawn to notice the close
-        if (!main.IsOpen) asking.Drop("the window was closed");
+        if (main.IsOpen) return;
+        asking.Drop("the window was closed");
+        main.DropDraft("the window was closed");
     }
 
     // a pinned window ignores Escape, and neither window has a title bar for Dalamud's menu
@@ -194,7 +201,9 @@ internal sealed class HelperWindow : IDisposable
         private readonly RanksWatcher? ranks;
         private readonly SettingsStore settings;
         private readonly Asking asking;
+        private readonly Action<string>? diag;
         private readonly Func<string, bool> run;
+        private readonly OrderDraft draft = new();
         private ulong saidFor;
         private SetupWatcher.Outcome? said;
         private SetupSnapshot? factsOf;
@@ -203,7 +212,7 @@ internal sealed class HelperWindow : IDisposable
         // a new id: the window that sized itself left a size behind under the old one
         /// <param name="order">Every page id of <see cref="SettingsFile.Pages"/>, in the sidebar's order.</param>
         public Main(RsrButton? rsrButton, SetupWatcher? setup, RanksWatcher? ranks, SettingsStore settings, Asking asking, IReadOnlyList<string> order,
-                    Func<string, bool> run)
+                    Action<string>? diag, Func<string, bool> run)
             : base($"{Product}###XIVHelperWindow", "xivhelper", Product, Product, FirstSize, Limits)
         {
             this.rsrButton = rsrButton;
@@ -211,6 +220,7 @@ internal sealed class HelperWindow : IDisposable
             this.ranks = ranks;
             this.settings = settings;
             this.asking = asking;
+            this.diag = diag;
             this.run = run;
             Order = order.ToList();
             BlocksGameInput = false;
@@ -265,7 +275,26 @@ internal sealed class HelperWindow : IDisposable
         public override void OnClose()
         {
             asking.Drop("the window was closed");
+            DropDraft("the window was closed");
             base.OnClose();
+        }
+
+        // an order left unsaved and out of sight would be saved by a later press meant for another
+        protected override void OnPageChanged(M3Page page)
+        {
+            if (page.Id != SettingsFile.SettingsPage) DropDraft("the settings page was left");
+        }
+
+        public void DropDraft(string why)
+        {
+            if (!draft.Any) return;
+            draft.Drop();
+            diag?.Invoke($"window: the unsaved page order was dropped ({why})");
+        }
+
+        public void DropStaleDraft()
+        {
+            if (draft.Stale(settings.PageOrder)) DropDraft("another order was saved meanwhile");
         }
 
         // the info bar's own word, for the foot of the sidebar
@@ -438,28 +467,56 @@ internal sealed class HelperWindow : IDisposable
                     M3Severity.Warning, FontAwesomeIcon.ExclamationTriangle);
             using var card = M3Card.Begin("##settingsPages", "Pages in the sidebar", FontAwesomeIcon.ListOl);
             Muted("From the top down. The first one is the page the window opens on after the plugin loads, and the page a click on the window's title goes to.");
-            // the saved order: the sidebar follows it a frame later
-            var pages = settings.PageOrder;
-            List<string>? next = null;
+            var saved = settings.PageOrder;
+            var pages = draft.Shown(saved);
+            (string Id, int Step)? move = null;
             for (var at = 0; at < pages.Count; at++)
             {
                 var id = pages[at];
                 var page = SettingsFile.Pages.First(known => known.Id == id);
                 var row = M3SettingRow.Begin(page.Label, page.Section, new Vector2(M3Widgets.IconButtonSize * 2f, M3Widgets.IconButtonSize));
                 ImGui.SetCursorScreenPos(row.ControlPosition);
-                if (M3Widgets.IconButton($"##pageUp{id}", FontAwesomeIcon.ArrowUp, "Move up", enabled: at > 0)) next = SettingsFile.Moved(pages, id, -1);
+                if (M3Widgets.IconButton($"##pageUp{id}", FontAwesomeIcon.ArrowUp, at > 0 ? "Move up" : null, enabled: at > 0)) move = (id, -1);
                 ImGui.SameLine(0f, 0f);
-                if (M3Widgets.IconButton($"##pageDown{id}", FontAwesomeIcon.ArrowDown, "Move down", enabled: at < pages.Count - 1)) next = SettingsFile.Moved(pages, id, 1);
+                var last = at == pages.Count - 1;
+                if (M3Widgets.IconButton($"##pageDown{id}", FontAwesomeIcon.ArrowDown, last ? null : "Move down", enabled: !last)) move = (id, 1);
                 M3SettingRow.End(in row);
             }
-            M3Widgets.Divider();
-            var changed = !SettingsFile.SameOrder(pages, SettingsFile.DefaultOrder);
-            if (M3Widgets.RowButton("The order the plugin comes with", "Put back", changed ? null : "It is in use.", M3ButtonStyle.Tonal, FontAwesomeIcon.Undo, changed))
-                next = SettingsFile.DefaultOrder.ToList();
             ImGui.Dummy(new Vector2(0f, M3.Space1));
             M3Text.Draw("The sidebar shows a section's name wherever the section changes, so a section's pages read best side by side.", M3TextStyle.Faint, wrap: true);
-            // one change a frame, applied after the rows are drawn
-            if (next is { } order) settings.Change(current => current with { Pages = order }, $"pages in the order {string.Join(", ", order)}");
+            ImGui.Dummy(new Vector2(0f, M3.Space1));
+            var unsaved = draft.Unsaved(saved);
+            // switched off rather than left out, and above the note: nothing on the page moves when an arrow is pressed
+            var gap = M3.Space2;
+            var width = M3Widgets.ButtonWidth(FontAwesomeIcon.Undo, "Discard") + gap + M3Widgets.ButtonWidth(FontAwesomeIcon.Save, "Save");
+            ImGui.SetCursorPosX(ImGui.GetCursorPosX() + MathF.Max(0f, ImGui.GetContentRegionAvail().X - M3Card.RightInset - width));
+            var discard = M3Widgets.Button("##orderDiscard", "Discard", M3ButtonStyle.Outlined, FontAwesomeIcon.Undo, enabled: unsaved,
+                tooltip: unsaved ? "Back to the saved order" : "The order is as saved.");
+            ImGui.SameLine(0f, gap);
+            var save = M3Widgets.Button("##orderSave", "Save", M3ButtonStyle.Filled, FontAwesomeIcon.Save, enabled: unsaved,
+                tooltip: unsaved ? "Put the sidebar in this order" : "The order is as saved.");
+            if (unsaved)
+            {
+                ImGui.Dummy(new Vector2(0f, M3.Space1));
+                Note("##settingsUnsaved", "Not saved. The sidebar keeps its order until this one is saved, and leaving this page drops it.", M3Severity.Info, FontAwesomeIcon.InfoCircle);
+            }
+            // one press a frame, acted on after everything is drawn
+            if (save && unsaved)
+            {
+                switch (draft.Save(settings))
+                {
+                    case OrderSave.Saved when settings.Error is null:
+                        M3Snackbar.Show("The order is saved.", severity: M3Severity.Success);
+                        break;
+                    case OrderSave.Superseded:
+                        diag?.Invoke("window: the page order was not saved, another one was saved meanwhile");
+                        M3Snackbar.Show("Not saved: another order was saved meanwhile, and the list now shows that one.", severity: M3Severity.Warning);
+                        break;
+                }
+            }
+            else if (discard && unsaved) DropDraft("discarded");
+            else if (move is { } step && draft.Move(saved, step.Id, step.Step))
+                diag?.Invoke(draft.Any ? $"window: page order being arranged, not saved: {string.Join(", ", draft.Shown(saved))}" : "window: page order arranged back to the saved one");
         }
 
         private void DrawSetup()

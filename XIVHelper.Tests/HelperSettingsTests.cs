@@ -117,6 +117,185 @@ public sealed class HelperSettingsTests : IDisposable
     }
 
     [Fact]
+    public void Arrows_arrange_the_list_and_nothing_is_in_use_until_it_is_saved()
+    {
+        var store = new SettingsStore(FilePath);
+        var raised = 0;
+        store.Changed += () => raised++;
+        var draft = new OrderDraft();
+        Assert.False(draft.Unsaved(store.PageOrder));
+        Assert.True(draft.Move(store.PageOrder, "legs", -1));
+        Assert.True(draft.Move(store.PageOrder, "legs", -1));
+        // the list shows the new order; the sidebar's order and the file do not know of it
+        Assert.Equal(new[] { "button", "legs", "ranks", "setup", "settings" }, draft.Shown(store.PageOrder));
+        Assert.True(draft.Unsaved(store.PageOrder));
+        Assert.Equal(Default, store.PageOrder);
+        Assert.Equal(0, raised);
+        Assert.False(File.Exists(FilePath));
+        Assert.Equal(Default, new SettingsStore(FilePath).PageOrder);
+
+        Assert.Equal(OrderSave.Saved, draft.Save(store));
+        Assert.Equal(new[] { "button", "legs", "ranks", "setup", "settings" }, store.PageOrder);
+        Assert.Equal(1, raised);
+        Assert.False(draft.Any);
+        Assert.False(draft.Unsaved(store.PageOrder));
+        Assert.Equal(store.PageOrder, draft.Shown(store.PageOrder));
+        Assert.Equal(store.PageOrder, new SettingsStore(FilePath).PageOrder);
+        // with nothing arranged a press on Save changes nothing
+        Assert.Equal(OrderSave.Nothing, draft.Save(store));
+        Assert.Equal(1, raised);
+    }
+
+    [Fact]
+    public void An_arranged_order_that_is_dropped_leaves_the_saved_one_as_it_was()
+    {
+        var store = new SettingsStore(FilePath);
+        Move(store, "settings", -1);
+        var saved = store.PageOrder;
+        var draft = new OrderDraft();
+        draft.Move(saved, "button", 1);
+        draft.Move(saved, "button", 1);
+        Assert.True(draft.Unsaved(saved));
+        // what Discard does; the page and the window call the same when they are left
+        draft.Drop();
+        Assert.False(draft.Any);
+        Assert.Equal(saved, draft.Shown(saved));
+        Assert.False(draft.Unsaved(saved));
+        Assert.Equal(new[] { "button", "ranks", "setup", "settings", "legs" }, store.PageOrder);
+        Assert.Equal(store.PageOrder, new SettingsStore(FilePath).PageOrder);
+    }
+
+    [Fact]
+    public void An_order_arranged_back_to_the_saved_one_leaves_nothing_to_save()
+    {
+        var draft = new OrderDraft();
+        Assert.True(draft.Move(Default, "ranks", 1));
+        Assert.True(draft.Unsaved(Default));
+        Assert.True(draft.Move(Default, "ranks", -1));
+        Assert.False(draft.Unsaved(Default));
+        Assert.False(draft.Any);
+        // at an end of the list, or for a page that is not there, nothing moves and nothing is begun
+        Assert.False(draft.Move(Default, "button", -1));
+        Assert.False(draft.Move(Default, "settings", 1));
+        Assert.False(draft.Move(Default, "gone", 1));
+        Assert.False(draft.Any);
+        Assert.Equal(Default, draft.Shown(Default));
+    }
+
+    [Fact]
+    public void An_order_arranged_before_another_was_saved_elsewhere_is_not_shown_any_more()
+    {
+        var first = new SettingsStore(FilePath);
+        var second = new SettingsStore(FilePath);
+        var draft = new OrderDraft();
+        draft.Move(second.PageOrder, "legs", -1);
+        Assert.False(draft.Stale(second.PageOrder));
+        // the other game window saves an order of its own
+        Move(first, "settings", -1);
+        Stamp();
+        second.Follow(start.AddHours(1));
+        var saved = second.PageOrder;
+        Assert.True(draft.Stale(saved));
+        Assert.Equal(new[] { "button", "ranks", "setup", "settings", "legs" }, draft.Shown(saved));
+        Assert.False(draft.Unsaved(saved));
+        // a press on Save in that state saves nothing over the other window's order
+        Assert.Equal(OrderSave.Superseded, draft.Save(second));
+        Assert.False(draft.Any);
+        Assert.Equal(new[] { "button", "ranks", "setup", "settings", "legs" }, new SettingsStore(FilePath).PageOrder);
+        // a move made now starts from the order that is saved now
+        draft.Move(saved, "button", 1);
+        Assert.False(draft.Stale(saved));
+        Assert.Equal(new[] { "ranks", "button", "setup", "settings", "legs" }, draft.Shown(saved));
+    }
+
+    [Fact]
+    public void A_save_pressed_before_this_window_saw_the_other_windows_order_does_not_write_over_it()
+    {
+        var first = new SettingsStore(FilePath);
+        var second = new SettingsStore(FilePath);
+        var draft = new OrderDraft();
+        draft.Move(second.PageOrder, "legs", -1);
+        // the other window saves; this one has not looked at the file since
+        Move(first, "settings", -1);
+        Stamp();
+        Assert.Equal(Default, second.PageOrder);
+        Assert.True(draft.Unsaved(second.PageOrder));
+        var raised = 0;
+        second.Changed += () => raised++;
+        Assert.Equal(OrderSave.Superseded, draft.Save(second));
+        // the list and the sidebar now have the other window's order, and the file still does
+        Assert.Equal(1, raised);
+        Assert.Equal(new[] { "button", "ranks", "setup", "settings", "legs" }, second.PageOrder);
+        Assert.Equal(second.PageOrder, draft.Shown(second.PageOrder));
+        Assert.Equal(second.PageOrder, new SettingsStore(FilePath).PageOrder);
+    }
+
+    [Fact]
+    public void A_save_says_it_was_overtaken_also_when_the_window_dropped_the_draft_first()
+    {
+        var first = new SettingsStore(FilePath);
+        var second = new SettingsStore(FilePath);
+        var draft = new OrderDraft();
+        // as the window does when the store reports a change
+        second.Changed += () =>
+        {
+            if (draft.Stale(second.PageOrder)) draft.Drop();
+        };
+        draft.Move(second.PageOrder, "legs", -1);
+        Move(first, "settings", -1);
+        Stamp();
+        Assert.Equal(OrderSave.Superseded, draft.Save(second));
+        Assert.False(draft.Any);
+        Assert.Equal(new[] { "button", "ranks", "setup", "settings", "legs" }, new SettingsStore(FilePath).PageOrder);
+        // nothing arranged and nothing new on disk: a press is nothing
+        Assert.Equal(OrderSave.Nothing, draft.Save(second));
+    }
+
+    [Fact]
+    public void Whatever_is_pressed_only_a_save_changes_the_sidebar_and_it_then_matches_the_list()
+    {
+        var random = new Random(20261203);
+        var store = new SettingsStore(FilePath);
+        var draft = new OrderDraft();
+        var sidebar = Default.ToList();
+        var list = Default.ToList();
+        var (saves, drops, moves) = (0, 0, 0);
+        for (var step = 0; step < 800; step++)
+        {
+            var before = store.PageOrder;
+            switch (random.Next(10))
+            {
+                case 0:
+                    Assert.Equal(list.SequenceEqual(sidebar) ? OrderSave.Nothing : OrderSave.Saved, draft.Save(store));
+                    sidebar = list.ToList();
+                    saves++;
+                    break;
+                case 1:
+                    draft.Drop();
+                    list = sidebar.ToList();
+                    drops++;
+                    break;
+                default:
+                    var id = Default[random.Next(Default.Count)];
+                    var direction = random.Next(2) == 0 ? -1 : 1;
+                    var (at, to) = (list.IndexOf(id), list.IndexOf(id) + direction);
+                    var can = to >= 0 && to < list.Count;
+                    if (can) (list[at], list[to]) = (list[to], list[at]);
+                    Assert.Equal(can, draft.Move(store.PageOrder, id, direction));
+                    // an arrow never reaches the saved order
+                    Assert.Equal(before, store.PageOrder);
+                    moves++;
+                    break;
+            }
+            Assert.Equal(sidebar, store.PageOrder);
+            Assert.Equal(list, draft.Shown(store.PageOrder));
+            Assert.Equal(!list.SequenceEqual(sidebar), draft.Unsaved(store.PageOrder));
+            if (step % 40 == 0) Assert.Equal(sidebar, new SettingsStore(FilePath).PageOrder);
+        }
+        Assert.True(saves > 40 && drops > 40 && moves > 500, $"{saves} saves, {drops} drops, {moves} moves");
+    }
+
+    [Fact]
     public void A_move_is_written_and_a_window_opened_later_shows_it()
     {
         var store = new SettingsStore(FilePath);

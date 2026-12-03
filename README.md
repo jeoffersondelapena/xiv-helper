@@ -63,7 +63,13 @@ one scrolling column of cards and then with the sidebar, and drew as meant on al
 dropdown lists, the hold button and the questions were not tried in that run.
 
 **The order of the pages.** The "Settings" page lists the pages from the top down, each with an arrow up and an arrow
-down, and "Put back" for the order the plugin comes with. A press is written at once to `settings.json` in the config
+down. The arrows only arrange that list: the sidebar and `settings.json` keep the saved order until "Save" is pressed.
+"Discard", a change of page or closing the window drops what was arranged, and so does an order the other game window
+saves meanwhile: the file is read once more at the press on "Save", and an order found there that is newer than the
+arranging stands, with a line saying so. Until 2026-12-03 every press of an arrow was written and applied at once, with a "Put back" button
+for the order the plugin comes with; a stray press then changed the sidebar, so the saved order is now changed by one
+deliberate press only. No question follows "Save": that press is the confirmation, and nothing an arrow does reaches
+the saved order. A save is written to `settings.json` in the config
 folder (`Pages`: the page ids in order) and the sidebar follows in the next frame. The library takes its pages in the
 order they are added and has no call to move one, so the plugin puts the library's own list of pages (the private
 `_pages` of `M3ShellWindow`, version 7.5.8.7) in the new order between two frames. A window made anew would have
@@ -82,11 +88,13 @@ What goes wrong with the file is said on the page, each case in its own words. A
 defaults are in use and the next change replaces it. A file that cannot be opened: the defaults are in use, a change
 made meanwhile stays in memory and is not written, since the file may hold an order worth keeping, and the file is
 tried again every five seconds. A change that cannot be written: it stays in use and goes to the file with the next
-change that can. The order, the moves and the file are in
-`HelperSettings.cs` (tested: among others a run of 600 random presses, checked against the file as a window opened
-later reads it, two windows on one file, and a file that is broken, closed to reading or in a folder closed to
-writing). A test reads the shipped library's metadata and fails when `_pages` is gone or no longer a list of pages.
-Built on 2026-12-03 and not yet seen in the game: the page, and the sidebar taking a new order.
+change that can. The order, the arranging, the moves and the file are in
+`HelperSettings.cs` (tested: among others a run of 800 random presses of arrows, Save and Discard in which only a
+save changes the saved order, a run of 600 saved moves checked against the file as a window opened later reads it,
+two windows on one file, and a file that is broken, closed to reading or in a folder closed to writing). A test reads
+the shipped library's metadata and fails when `_pages` is gone or no longer a list of pages. Ran in the game on
+2026-12-03 in the build before "Save" (diagnostic log): every order written was taken by the sidebar within 20 ms,
+none refused. Not seen in the game yet: the Save and Discard buttons, and how the page looks.
 
 ## The RSR hotbar button
 
@@ -614,5 +622,6 @@ and compares the entry, the window's lines and every row's place with places wor
 changes, breaks, is mended or goes, a login, the switch and the style, and a run of 300 random states). `RanksWatcher.cs`
 (the game's job table, the login, the entry itself) and the drawing of the page run only in the game. Each load of the
 file, each change of the entry's text, its hiding and each click on it goes to the diagnostic log (`ranks: 21 jobs
-read on 2 Dec 2026 (login); bar D:VPR|BLM, ...`). Built on 2026-12-03 and not yet seen in the game.
+read on 2 Dec 2026 (login); bar D:VPR|BLM, ...`). Ran in the game on 2026-12-03 (diagnostic log): the entry in both
+styles, its switch off and on, and clicks on it. How the page and the entry look was not checked against a picture.
 (2026-12-03)

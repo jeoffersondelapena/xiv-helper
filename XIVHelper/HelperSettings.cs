@@ -113,6 +113,62 @@ public static class SettingsFile
     }
 }
 
+/// <summary>What a press on Save came to.</summary>
+public enum OrderSave
+{
+    Nothing,
+    Saved,
+    // another order was saved since the arranging began; that one stands
+    Superseded,
+}
+
+/// <summary>The order being arranged on the settings page. Nothing of it is in use until it is saved.</summary>
+public sealed class OrderDraft
+{
+    private List<string>? from;
+    private List<string>? order;
+
+    public bool Any => order is not null;
+
+    /// <summary>True once another order was saved than the one the arranging started from.</summary>
+    public bool Stale(IReadOnlyList<string> saved) => from is not null && !SettingsFile.SameOrder(from, saved);
+
+    public IReadOnlyList<string> Shown(IReadOnlyList<string> saved) => order is null || Stale(saved) ? saved : order;
+
+    public bool Unsaved(IReadOnlyList<string> saved) => !SettingsFile.SameOrder(Shown(saved), saved);
+
+    /// <summary>One page a step up (-1) or down (1) in what is shown; false when it cannot move that way.</summary>
+    public bool Move(IReadOnlyList<string> saved, string id, int step)
+    {
+        if (SettingsFile.Moved(Shown(saved), id, step) is not { } next) return false;
+        // arranged back to the saved order, there is nothing left to save
+        (from, order) = SettingsFile.SameOrder(next, saved) ? (null, null) : (saved.ToList(), next);
+        return true;
+    }
+
+    public void Drop() => (from, order) = (null, null);
+
+    /// <summary>Makes what is shown the saved order, unless another order was saved since the arranging began.</summary>
+    public OrderSave Save(SettingsStore store)
+    {
+        var arranging = Any;
+        // the other game window may have saved within the seconds between two looks at the file
+        store.Refresh();
+        var saved = store.PageOrder;
+        // the window drops a draft itself when the store says the order changed
+        if (arranging && (!Any || Stale(saved)))
+        {
+            Drop();
+            return OrderSave.Superseded;
+        }
+        if (order is null) return OrderSave.Nothing;
+        var arranged = order.ToList();
+        Drop();
+        store.Change(current => current with { Pages = arranged }, $"pages in the order {string.Join(", ", arranged)}");
+        return OrderSave.Saved;
+    }
+}
+
 /// <summary>Each game window keeps its own copy; a change is made on what the file holds then.</summary>
 public sealed class SettingsStore
 {
@@ -184,6 +240,12 @@ public sealed class SettingsStore
     {
         if ((now - lastCheck).TotalSeconds < FollowSeconds) return;
         lastCheck = now;
+        Refresh();
+    }
+
+    /// <summary>Reads the file again now if it changed or could not be read.</summary>
+    public void Refresh()
+    {
         if (!Stale) return;
         var before = (SettingsFile.ToJson(Current), Error);
         Load(OnDisk() != fileTime ? "the file changed on disk" : "read again after a failure");
