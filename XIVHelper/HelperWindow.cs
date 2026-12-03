@@ -387,7 +387,7 @@ internal sealed class HelperWindow : IDisposable
             using (M3Card.Begin("##ranksSource", "Where the numbers are from", FontAwesomeIcon.Database))
             {
                 M3Widgets.RowValue("Page", file.Title.Length > 0 ? file.Title : "FF Logs", file.View.Length > 0 ? file.View : null);
-                M3Widgets.RowValue("Read", JobRanks.When(file.Read), Sentence(JobRanks.Age(file.Read, now)));
+                M3Widgets.RowValue("Read", Sentence(JobRanks.Spoken(file.Read, now)), JobRanks.Days(file.Read, now) < 2 ? null : Sentence(JobRanks.Age(file.Read, now)));
                 if (JobRanks.Link(file) is { } link && M3Widgets.RowButton("FF Logs", "Open the page", "In this computer's browser.", M3ButtonStyle.Tonal, FontAwesomeIcon.ExternalLinkAlt))
                     Dalamud.Utility.Util.OpenLink(link);
                 ImGui.Dummy(new Vector2(0f, M3.Space1));

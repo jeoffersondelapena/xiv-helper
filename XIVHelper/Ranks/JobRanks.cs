@@ -209,8 +209,22 @@ public static class JobRanks
         var days => $"{days} days ago",
     };
 
-    // with the time of day: the page is worked out anew about daily, so two readings of one day can differ
+    // the log's form, with the time of day: the page is worked out anew about daily, so two readings of one day can differ
     public static string When(DateTime read) => read.ToLocalTime().ToString("d MMM yyyy, HH:mm", CultureInfo.InvariantCulture);
+
+    /// <summary>The reading's moment as one would say it: "today at 9:05 PM", "yesterday at 11:40 PM",
+    /// "Nov 28 at 9:15 PM", and with the year once it is another one.</summary>
+    public static string Spoken(DateTime read, DateTime now)
+    {
+        var local = read.ToLocalTime();
+        var day = Days(read, now) switch
+        {
+            0 => "today",
+            1 => "yesterday",
+            _ => local.ToString(local.Year == now.ToLocalTime().Year ? "MMM d" : "MMM d, yyyy", CultureInfo.InvariantCulture),
+        };
+        return $"{day} at {local.ToString("h:mm tt", CultureInfo.InvariantCulture)}";
+    }
 
     public static string Number(double value) => value.ToString("0.00", CultureInfo.InvariantCulture);
 
@@ -218,7 +232,9 @@ public static class JobRanks
     {
         var what = file.Title.Length > 0 ? $"The two best jobs of each role in {file.Title}." : "The two best jobs of each role.";
         var old = Stale(file.Read, now) ? " The numbers are old." : "";
-        return $"{what}\nRead from FF Logs on {When(file.Read)} ({Age(file.Read, now)}).{old}\nClick for the whole list.";
+        // "today" and "yesterday" are their own age
+        var when = Days(file.Read, now) < 2 ? Spoken(file.Read, now) : $"on {Spoken(file.Read, now)} ({Age(file.Read, now)})";
+        return $"{what}\nRead from FF Logs {when}.{old}\nClick for the whole list.";
     }
 
     /// <summary>The page the reading was made from, when it is a web address; nothing else is handed to a browser.</summary>

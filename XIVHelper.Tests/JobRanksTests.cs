@@ -256,10 +256,33 @@ public class JobRanksTests
     }
 
     [Fact]
+    public void The_moment_of_the_reading_is_said_as_one_would_say_it()
+    {
+        DateTime At(int month, int day, int hour, int minute, int year = 2026) => new(year, month, day, hour, minute, 0, DateTimeKind.Local);
+        var now = At(12, 3, 21, 30);
+        Assert.Equal("today at 12:00 AM", JobRanks.Spoken(At(12, 3, 0, 0), now));
+        Assert.Equal("today at 9:05 PM", JobRanks.Spoken(At(12, 3, 21, 5), now));
+        Assert.Equal("today at 12:05 PM", JobRanks.Spoken(At(12, 3, 12, 5), now));
+        Assert.Equal("yesterday at 11:40 PM", JobRanks.Spoken(At(12, 2, 23, 40), now));
+        // by the calendar, not by hours gone: late last night is yesterday an hour later
+        Assert.Equal("yesterday at 11:40 PM", JobRanks.Spoken(At(12, 2, 23, 40), At(12, 3, 0, 20)));
+        Assert.Equal("Dec 1 at 9:15 AM", JobRanks.Spoken(At(12, 1, 9, 15), now));
+        Assert.Equal("Nov 28 at 9:15 PM", JobRanks.Spoken(At(11, 28, 21, 15), now));
+        Assert.Equal("Dec 30, 2025 at 9:15 PM", JobRanks.Spoken(At(12, 30, 21, 15, 2025), now));
+        // a reading stamped later than the clock here reads as today, not as a day that has not come
+        Assert.Equal("today at 11:00 PM", JobRanks.Spoken(At(12, 3, 23, 0), now));
+        // stamped in UTC, as the file has it
+        var stamped = new DateTime(2026, 12, 3, 4, 30, 0, DateTimeKind.Utc);
+        Assert.Equal("today at " + stamped.ToLocalTime().ToString("h:mm tt", System.Globalization.CultureInfo.InvariantCulture), JobRanks.Spoken(stamped, stamped.AddMinutes(1)));
+        Assert.Equal("The two best jobs of each role in A raid.\nRead from FF Logs yesterday at 10:00 AM.\nClick for the whole list.", JobRanks.Tooltip(Whole(), Read.AddDays(1)));
+        Assert.Equal("The two best jobs of each role in A raid.\nRead from FF Logs on Dec 2 at 10:00 AM (2 days ago).\nClick for the whole list.", JobRanks.Tooltip(Whole(), Read.AddDays(2)));
+    }
+
+    [Fact]
     public void The_tooltip_says_what_when_and_how_old()
     {
-        Assert.Equal("The two best jobs of each role in A raid.\nRead from FF Logs on 2 Dec 2026, 10:00 (today).\nClick for the whole list.", JobRanks.Tooltip(Whole(), Read));
-        Assert.Equal("The two best jobs of each role in A raid.\nRead from FF Logs on 2 Dec 2026, 10:00 (20 days ago). The numbers are old.\nClick for the whole list.",
+        Assert.Equal("The two best jobs of each role in A raid.\nRead from FF Logs today at 10:00 AM.\nClick for the whole list.", JobRanks.Tooltip(Whole(), Read));
+        Assert.Equal("The two best jobs of each role in A raid.\nRead from FF Logs on Dec 2 at 10:00 AM (20 days ago). The numbers are old.\nClick for the whole list.",
             JobRanks.Tooltip(Whole(), Read.AddDays(20)));
     }
 

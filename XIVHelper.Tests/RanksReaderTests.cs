@@ -119,7 +119,7 @@ public sealed class RanksReaderTests : IDisposable
     {
         Write(("Viper", 94));
         var reader = Reader();
-        Assert.Contains("on 2 Dec 2026, 10:00 (today).\n", reader.Entry(true, BarStyle.Letters, read)!.Value.Tooltip);
+        Assert.Contains("FF Logs today at 10:00 AM.\n", reader.Entry(true, BarStyle.Letters, read)!.Value.Tooltip);
         Assert.Contains("(3 days ago).\n", reader.Entry(true, BarStyle.Letters, read.AddDays(3))!.Value.Tooltip);
         Assert.Contains("(15 days ago). The numbers are old.\n", reader.Entry(true, BarStyle.Letters, read.AddDays(15))!.Value.Tooltip);
     }
