@@ -302,6 +302,28 @@ public sealed class RanksRefresherTests : IDisposable
     }
 
     [Fact]
+    public async Task A_login_the_allowance_does_not_cover_is_not_asked_and_the_next_one_tries_again()
+    {
+        await Pressed();
+        var old = File.ReadAllText(FilePath);
+        // past the gap between logins, within FF Logs' hour
+        now = now.AddMinutes(RanksRefresher.LoginGapMinutes + 1);
+        site.DatabaseSpent = 221;
+        var state = await Login();
+        Assert.Equal(RefreshPhase.Skipped, state.Phase);
+        Assert.Null(RanksRefresher.Banner(state, true, now));
+        Assert.Equal("Not asked today at 6:13 PM: FF Logs allows this key 250 leaderboard reads an hour and 29 are left; a refresh takes 30. The allowance is whole again at 6:43 PM.",
+            RanksRefresher.Under(state, null, now));
+        Assert.Equal(old, File.ReadAllText(FilePath));
+        Assert.Equal(0, new FileInfo(LockPath).Length);
+        Assert.Contains(said, line => line.StartsWith("ranks api: not asked (login): FF Logs allows this key 250 leaderboard reads", StringComparison.Ordinal));
+        // nothing is held against the next login
+        now = now.AddMinutes(1);
+        site.DatabaseSpent = 0;
+        Assert.Equal(RefreshPhase.Done, (await Login()).Phase);
+    }
+
+    [Fact]
     public async Task The_page_says_how_the_reading_went()
     {
         Assert.Equal("FF Logs is asked at every login and when this is pressed.", RanksRefresher.Line(refresher.State, null, now));
@@ -488,8 +510,12 @@ public sealed class RanksRefresherTests : IDisposable
         // thirty reads: three bosses of ten jobs
         site.DatabaseSpent = 221;
         var state = await Pressed();
-        Assert.Equal((RefreshPhase.Failed, "FF Logs allows this key 250 leaderboard reads an hour and 29 are left; a refresh takes 30. The allowance is whole again in 30 minutes"),
+        Assert.Equal((RefreshPhase.Skipped, "FF Logs allows this key 250 leaderboard reads an hour and 29 are left; a refresh takes 30. The allowance is whole again at 6:12 PM"),
             (state.Phase, state.Text));
+        // nothing failed: no banner over the numbers, and under the button the time from which a press is covered
+        Assert.Null(RanksRefresher.Banner(state, true, now));
+        Assert.Equal("Not asked today at 5:42 PM: FF Logs allows this key 250 leaderboard reads an hour and 29 are left; a refresh takes 30. The allowance is whole again at 6:12 PM.",
+            RanksRefresher.Under(state, null, now));
         Assert.Equal(new[] { "start" }, site.Sequence().Skip(asked));
         Assert.Equal(old, File.ReadAllText(FilePath));
         site.DatabaseSpent = 220;
@@ -512,7 +538,7 @@ public sealed class RanksRefresherTests : IDisposable
             (() => Site.Json(HttpStatusCode.InternalServerError, "{\"message\":\"Server Error\"}"), "FF Logs answered HTTP 500 (Server Error)"),
             (() => Site.Json(HttpStatusCode.BadGateway, "<html>bad gateway</html>"), "FF Logs answered HTTP 502"),
             (() => new HttpResponseMessage(HttpStatusCode.TooManyRequests) { Content = new StringContent("{}"), Headers = { RetryAfter = new(TimeSpan.FromSeconds(600)) } },
-                "FF Logs says this key's hourly allowance is used up; it is whole again in 10 minutes"),
+                "FF Logs says this key's hourly allowance is used up; it is whole again at 5:52 PM"),
             (Check, "FF Logs answered with a check for a human, which this plugin does not answer"),
             (() => Site.Json(HttpStatusCode.OK, "{\"errors\":[{\"message\":\"Too complex\"}]}"), "FF Logs refused the question (Too complex)"),
             (() => Site.Json(HttpStatusCode.OK, "not json"), "FF Logs' answer could not be read ("),

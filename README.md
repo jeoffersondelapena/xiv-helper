@@ -611,13 +611,16 @@ new key without a subscription (the API's own `rateLimitData`, 2026-12-03). A re
 105 for 21 jobs and five bosses (measured: one read, one point), so two fit in an hour. Four things keep to that:
 
 - Before the first read the plugin compares what is left with what the refresh takes, and when it does not cover it
-  nothing is read; the page says how much is left and in how many minutes the allowance is whole again.
+  nothing is read. That is no failure and gets no banner: the line under "Refresh" says "Not asked", how much is
+  left, and the time of day from which the allowance is whole again (the minute after, so a press at that time is
+  covered). Until the evening of 2026-12-03 it was said as a failure, which is how a reload looked in the game.
 - A login within 30 minutes of the reading in the file does not ask again, so two game windows that log in together
   ask once. "Refresh" always asks.
 - A reading that fails once the bosses are being read (a tier without parses yet, a boss that cannot be read, no
   answer in time) is not made again by a login in the next 30 minutes, in either window: FF Logs has counted reads by
   then, or may have. The page says so with the reason of that failure, and "Refresh" asks. A failure before that (no
-  connection, the key, the allowance, the opening question) has spent nothing and is tried again at the next login.
+  connection, the key, the opening question) has spent nothing and is tried again at the next login, and so is a
+  refresh the allowance did not cover.
 - One window reads at a time: it holds `job-ranks.lock` in the config folder open meanwhile. The other waits for it,
   up to two minutes, and then takes what the first made of it: its numbers, or the reason it failed. A press that
   waited does not read again for numbers that are seconds old; when the first came to nothing (it was unloaded, or
@@ -642,14 +645,14 @@ could not be used. Whether a job it refuses with an error costs a read is not kn
 
 **When it fails.** The file is replaced only when the tier, every boss, every job's list and the scores were read;
 otherwise it stays as it was, the page shows a banner with the reason and the time, and the numbers below are the
-earlier ones. The banner goes when newer numbers are on the page, which is the other window's reading. The reasons
-are worded for the player: the key was not accepted (`invalid_client`), the allowance, FF Logs' HTTP status with its
-message, a check for a human (not answered, and not tried again), no answer within 40 seconds, FF Logs out of reach,
-an answer that is not what the API gives, or numbers that could not be written. A token FF Logs no longer knows is
-asked for once more (it answers such a token with HTTP 404). A window that reads the file in the moment it is
-replaced holds the replacing up; that is tried five times, a tenth of a second apart (not tested: macOS, where the
-tests run, never refuses it). An unload in the middle ends the reading, lets the lock go and is no failure: the next
-login reads.
+earlier ones. The banner goes when newer numbers are on the page, which is the other window's reading. The reasons are
+worded for the player: the key was not accepted (`invalid_client`), the allowance when FF Logs itself refuses for it
+(HTTP 429, with the time it is whole again), FF Logs' HTTP status with its message, a check for a human (not answered,
+and not tried again), no answer within 40 seconds, FF Logs out of reach, an answer that is not what the API gives, or
+numbers that could not be written. A token FF Logs no longer knows is asked for once more (it answers such a token with
+HTTP 404). A window that reads the file in the moment it is replaced holds the replacing up; that is tried five times,
+a tenth of a second apart (macOS, where the tests run, never refuses it; under Wine it was tried, see "One window reads
+at a time" above). An unload in the middle ends the reading, lets the lock go and is no failure: the next login reads.
 
 **What is kept of an answer.** The leaderboards name players. The plugin takes each parse's amount and counts the
 regions for its log line, and nothing else of an answer is kept, logged or written (tested with a name in the fake
@@ -748,7 +751,7 @@ failure that is remembered and one that is not, two windows (the second
 waits and takes the first's numbers or its failure, reads when the first came to nothing, and gives up when its
 patience is over), a lock file left behind, an unload) each leave the file and the folder as they should. The page's
 lines (the banner, the line under the button, what is said without a key and over newer numbers) are made in
-`RanksRefresher.cs` and tested there; the drawing itself is not. Breaking the code one way at a time (112 ways)
+`RanksRefresher.cs` and tested there; the drawing itself is not. Breaking the code one way at a time (123 ways)
 was noticed by the tests every time.
 
 The plugin's own code read the real service outside the game twice on 2026-12-03, into a scratch folder: ten and seven
@@ -761,7 +764,10 @@ diagnostic logs): a login read the tier in six seconds and the entry changed wit
 minutes later asked nothing, a press of "Refresh" read again in five seconds, and the other window showed those
 numbers two seconds after. The reads FF Logs said were used went 0, 105 and 210, and the numbers were those read
 outside the game. Two windows asking in the same seconds were not tried in the game (under Wine outside it they
-were, see "One window reads at a time" above), and how the page and the entry look was not checked against a picture.
+were, see "One window reads at a time" above). A reload at 8:49 PM and a press at 8:51 PM, with 40 of the hour's
+reads left, each ended after the opening question and spent nothing; both were shown as failures, which was changed
+that evening. The page was checked against two screenshots of the same evening (the banner, the three cards, the
+table, the "Refresh" row, the info bar's settings) and is drawn as meant; the entry in the info bar is in neither.
 
 Each load of the file, each change of the entry's text, its hiding and each click goes to the diagnostic log (`ranks:
 21 jobs read on 3 Dec 2026, 17:59 (login); bar D:SAM|VPR, ...`), and so does each step of a reading (`ranks api:

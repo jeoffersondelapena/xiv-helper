@@ -230,7 +230,8 @@ public sealed class RanksRefresher : IDisposable
         diag?.Invoke($"ranks api: {start.Tier.Name} (zone {start.Tier.Zone}, difficulty {start.Tier.Difficulty}, partition {Partition(start.Tier)}), "
                      + $"{start.Tier.Bosses.Count} bosses, {start.Jobs.Count} jobs, {reads} reads; {Fflogs.Spent(start.Budget)}, whole again in {Fflogs.Minutes(start.Budget.ResetSeconds)}; "
                      + $"answered in {Took(watch)}");
-        if (Fflogs.Short(start.Budget, reads) is { } shortOf) return Ended(RefreshPhase.Failed, shortOf);
+        // nothing was tried and nothing went wrong: the hour ends by itself
+        if (Fflogs.Short(start.Budget, reads, clock()) is { } shortOf) return Ended(RefreshPhase.Skipped, shortOf);
         RefreshState end;
         try
         {

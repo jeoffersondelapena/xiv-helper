@@ -51,6 +51,14 @@ public class MomentTests
     }
 
     [Fact]
+    public void The_time_alone_is_for_a_sentence_that_names_its_day()
+    {
+        Assert.Equal("9:05 PM", Moment.Time(At(12, 3, 21, 5)));
+        Assert.Equal("12:00 AM", Moment.Time(At(1, 1, 0, 0)));
+        Assert.Equal("9:05 PM", Moment.Time(At(12, 3, 21, 5).ToUniversalTime()));
+    }
+
+    [Fact]
     public void Kept_words_carry_the_date_and_never_today()
     {
         Assert.Equal("Dec 3 at 2:05 PM", Moment.Kept(At(12, 3, 14, 5)));

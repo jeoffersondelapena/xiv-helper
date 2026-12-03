@@ -36,6 +36,9 @@ public static class Moment
     /// <summary><see cref="Said"/> after a verb: a date takes "on", and "today" and "yesterday" stand as they are.</summary>
     public static string On(DateTime at, DateTime now) => Days(at, now) < 2 ? Said(at, now) : "on " + Said(at, now);
 
+    /// <summary>The time alone, for a sentence that names its day already: "9:05 PM".</summary>
+    public static string Time(DateTime at) => Clock(Here(at));
+
     /// <summary>For words that are kept and read on a later day, as a note is: the date always, "Dec 3 at 2:05 PM".</summary>
     public static string Kept(DateTime at)
     {

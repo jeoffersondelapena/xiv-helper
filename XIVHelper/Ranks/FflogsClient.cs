@@ -50,7 +50,7 @@ public sealed class FflogsClient : IDisposable
                 held = null;
                 continue;
             }
-            throw new FflogsException(Refusal(answer));
+            throw new FflogsException(Refusal(answer, now));
         }
     }
 
@@ -64,7 +64,7 @@ public sealed class FflogsClient : IDisposable
         var answer = await Send(request, stop).ConfigureAwait(false);
         if (answer.Status is HttpStatusCode.Unauthorized or HttpStatusCode.BadRequest)
             throw new FflogsException($"FF Logs did not accept the key in {Fflogs.KeyFile} ({Said(answer.Body, "error") ?? $"HTTP {(int)answer.Status}"})");
-        if (answer.Status != HttpStatusCode.OK) throw new FflogsException(Refusal(answer));
+        if (answer.Status != HttpStatusCode.OK) throw new FflogsException(Refusal(answer, now));
         var token = Said(answer.Body, "access_token");
         if (string.IsNullOrEmpty(token)) throw new FflogsException("FF Logs accepted the key and gave no token");
         // asked for anew well before it runs out
@@ -95,11 +95,11 @@ public sealed class FflogsClient : IDisposable
         }
     }
 
-    private static string Refusal(Answer answer)
+    private static string Refusal(Answer answer, DateTime now)
     {
         if (answer.Challenge) return "FF Logs answered with a check for a human, which this plugin does not answer";
         if (answer.Status == HttpStatusCode.TooManyRequests)
-            return "FF Logs says this key's hourly allowance is used up" + (answer.RetrySeconds is { } seconds ? $"; it is whole again in {Fflogs.Minutes(seconds)}" : "");
+            return "FF Logs says this key's hourly allowance is used up" + (answer.RetrySeconds is { } seconds ? $"; it is whole again at {Fflogs.Again(seconds, now)}" : "");
         var said = Fflogs.Clip(Said(answer.Body, "message") ?? Said(answer.Body, "error"));
         return $"FF Logs answered HTTP {(int)answer.Status}" + (said.Length == 0 ? "" : $" ({said})");
     }

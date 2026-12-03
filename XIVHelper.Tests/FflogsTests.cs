@@ -495,17 +495,33 @@ public sealed class FflogsTests
     public void The_middle_of_a_list_is_its_median(double[] values, double middle) => Assert.Equal(middle, Fflogs.Middle(values));
 
     [Fact]
+    public void The_time_the_allowance_is_whole_again_is_a_minute_in_which_a_press_is_covered()
+    {
+        var now = new DateTime(2026, 12, 3, 20, 51, 0, DateTimeKind.Local);
+        // on the minute it is that minute, a second past it the next
+        Assert.Equal("8:57 PM", Fflogs.Again(360, now));
+        Assert.Equal("8:58 PM", Fflogs.Again(361, now));
+        Assert.Equal("8:58 PM", Fflogs.Again(420, now));
+        Assert.Equal("12:04 AM", Fflogs.Again(360, new DateTime(2026, 12, 3, 23, 58, 0, DateTimeKind.Local)));
+        // a count below nothing is none
+        Assert.Equal("8:51 PM", Fflogs.Again(-120, now));
+        // the requests go by a UTC clock
+        Assert.Equal("8:57 PM", Fflogs.Again(360, now.ToUniversalTime()));
+    }
+
+    [Fact]
     public void A_refresh_is_made_only_when_the_hours_allowance_covers_it()
     {
-        Assert.Null(Fflogs.Short(new FflogsBudget(1000, 48.59, 250, 32, 3222), 105));
-        Assert.Null(Fflogs.Short(new FflogsBudget(1000, 48.59, 250, 145, 3222), 105));
-        Assert.Equal("FF Logs allows this key 250 leaderboard reads an hour and 104 are left; a refresh takes 105. The allowance is whole again in 54 minutes",
-            Fflogs.Short(new FflogsBudget(1000, 48.59, 250, 146, 3222), 105));
-        Assert.Equal("FF Logs allows this key 250 leaderboard reads an hour and 0 are left; a refresh takes 105. The allowance is whole again in a minute",
-            Fflogs.Short(new FflogsBudget(1000, 48.59, 250, 260, 30), 105));
-        Assert.Null(Fflogs.Short(new FflogsBudget(1000, 885, 250, 0, 600), 105));
-        Assert.Equal("FF Logs allows this key 1000 points an hour and 114 are left; a refresh takes about 115. The allowance is whole again in 10 minutes",
-            Fflogs.Short(new FflogsBudget(1000, 885.5, 250, 0, 600), 105));
+        var now = new DateTime(2026, 12, 3, 20, 51, 12, DateTimeKind.Local);
+        Assert.Null(Fflogs.Short(new FflogsBudget(1000, 48.59, 250, 32, 3222), 105, now));
+        Assert.Null(Fflogs.Short(new FflogsBudget(1000, 48.59, 250, 145, 3222), 105, now));
+        Assert.Equal("FF Logs allows this key 250 leaderboard reads an hour and 104 are left; a refresh takes 105. The allowance is whole again at 9:45 PM",
+            Fflogs.Short(new FflogsBudget(1000, 48.59, 250, 146, 3222), 105, now));
+        Assert.Equal("FF Logs allows this key 250 leaderboard reads an hour and 0 are left; a refresh takes 105. The allowance is whole again at 8:52 PM",
+            Fflogs.Short(new FflogsBudget(1000, 48.59, 250, 260, 30), 105, now));
+        Assert.Null(Fflogs.Short(new FflogsBudget(1000, 885, 250, 0, 600), 105, now));
+        Assert.Equal("FF Logs allows this key 1000 points an hour and 114 are left; a refresh takes about 115. The allowance is whole again at 9:02 PM",
+            Fflogs.Short(new FflogsBudget(1000, 885.5, 250, 0, 600), 105, now));
         Assert.Equal("137 of this hour's 250 leaderboard reads are used", Fflogs.Spent(new FflogsBudget(1000, 150.2, 250, 137, 600)));
     }
 

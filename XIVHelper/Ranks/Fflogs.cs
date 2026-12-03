@@ -232,19 +232,22 @@ public static class Fflogs
     public static int Counted(IReadOnlyList<FflogsBossRanks> bosses) => bosses.Count(boss => boss.Amounts.Values.Any(listed => listed.Count > 0));
 
     /// <summary>Why the allowance does not cover so many leaderboard reads, or null when it does.</summary>
-    public static string? Short(FflogsBudget budget, int reads)
+    public static string? Short(FflogsBudget budget, int reads, DateTime now)
     {
-        var reset = Minutes(budget.ResetSeconds);
+        var again = Again(budget.ResetSeconds, now);
         var left = Math.Max(0, budget.DatabaseLimit - budget.DatabaseSpent);
         if (left < reads)
             return $"FF Logs allows this key {Whole(budget.DatabaseLimit)} leaderboard reads an hour and {Whole(left)} are left; a refresh takes {reads}. "
-                   + $"The allowance is whole again in {reset}";
+                   + $"The allowance is whole again at {again}";
         var points = Math.Max(0, budget.Limit - budget.Spent);
         if (points < reads + SparePoints)
             return $"FF Logs allows this key {Whole(budget.Limit)} points an hour and {Whole(points)} are left; a refresh takes about {reads + SparePoints}. "
-                   + $"The allowance is whole again in {reset}";
+                   + $"The allowance is whole again at {again}";
         return null;
     }
+
+    /// <summary>The time of day the allowance is whole again, taken into the minute after.</summary>
+    public static string Again(int seconds, DateTime now) => Moment.Time(now.AddSeconds(Math.Max(0, seconds) + 59));
 
     public static string Minutes(int seconds)
     {
