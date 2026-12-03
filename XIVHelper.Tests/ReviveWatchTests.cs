@@ -122,7 +122,7 @@ public class ReviveWatchTests
         Assert.False(ReviveWatch.IsBocchiPreset("AutoDuty"));
         Assert.False(ReviveWatch.IsBocchiPreset(""));
         Assert.False(ReviveWatch.IsBocchiPreset(null));
-        Assert.Equal("BossMod Reborn has no preset named \"BOCCHI AI MOB\" since 21:32; a stray fight gets RSR alone, which only hits a target picked by hand",
+        Assert.Equal("BossMod Reborn has no preset named \"BOCCHI AI MOB\" since Nov 13 at 9:32 PM; a stray fight gets RSR alone, which only hits a target picked by hand",
             ReviveWatch.DefenceNote("BOCCHI AI MOB", new DateTime(2026, 11, 13, 21, 32, 0)));
     }
 
@@ -130,9 +130,9 @@ public class ReviveWatchTests
     public void The_notes_name_the_problem_the_time_and_the_consequence()
     {
         var at = new DateTime(2026, 11, 13, 17, 40, 0);
-        Assert.Equal("cannot tell whether BOCCHI is running since 17:40 (IAutomator.Enabled is missing); a loaded BOCCHI counts as running until this is fixed",
+        Assert.Equal("cannot tell whether BOCCHI is running since Nov 13 at 5:40 PM (IAutomator.Enabled is missing); a loaded BOCCHI counts as running until this is fixed",
             ReviveWatch.BocchiNote("IAutomator.Enabled is missing", at));
-        Assert.Equal("the revive watch stopped working at 17:40 (boom); raises and returns are yours until it heals", ReviveWatch.ReviveNote("boom", at));
+        Assert.Equal("the revive watch stopped working on Nov 13 at 5:40 PM (boom); raises and returns are yours until it heals", ReviveWatch.ReviveNote("boom", at));
     }
 
     [Fact]

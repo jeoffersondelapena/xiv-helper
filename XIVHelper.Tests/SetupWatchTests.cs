@@ -7,6 +7,8 @@ namespace XIVHelper.Tests;
 public class SetupWatchTests
 {
     private static readonly DateTime SavedAt = new(2026, 12, 1, 2, 40, 0);
+    // two days after the setup was saved
+    private static readonly DateTime Today = new(2026, 12, 3, 9, 0, 0);
     private static readonly IReadOnlyList<string> Nothing = Array.Empty<string>();
 
     private static SetupSnapshot Saved() => new()
@@ -343,12 +345,15 @@ public class SetupWatchTests
     [Fact]
     public void The_tooltip_lists_the_first_changes_and_counts_the_rest()
     {
-        Assert.Equal("Mods and Customize+ edits are as saved on 1 Dec 02:40.\nClick for the window.", SetupWatch.Tooltip(SetupVerdict.Ok, Nothing, SavedAt));
-        Assert.Equal("Mods and Customize+ edits are as saved on 1 Dec 02:40.\nCustomize+ template in use: Tall\nClick for the window.",
-            SetupWatch.Tooltip(SetupVerdict.Ok, Nothing, SavedAt, "Tall"));
+        Assert.Equal("Mods and Customize+ edits are as saved on Dec 1 at 2:40 AM.\nClick for the window.", SetupWatch.Tooltip(SetupVerdict.Ok, Nothing, SavedAt, now: Today));
+        Assert.Equal("Mods and Customize+ edits are as saved on Dec 1 at 2:40 AM.\nCustomize+ template in use: Tall\nClick for the window.",
+            SetupWatch.Tooltip(SetupVerdict.Ok, Nothing, SavedAt, "Tall", Today));
+        // the day it was saved and the day after are said by name
+        Assert.Equal("Mods and Customize+ edits are as saved today at 2:40 AM.\nClick for the window.", SetupWatch.Tooltip(SetupVerdict.Ok, Nothing, SavedAt, now: SavedAt.AddHours(5)));
+        Assert.Equal("Mods and Customize+ edits are as saved yesterday at 2:40 AM.\nClick for the window.", SetupWatch.Tooltip(SetupVerdict.Ok, Nothing, SavedAt, now: SavedAt.AddDays(1)));
         var many = Enumerable.Range(1, SetupWatch.TooltipLines + 3).Select(i => $"change {i}").ToList();
-        var tooltip = SetupWatch.Tooltip(SetupVerdict.Changed, many, SavedAt).Split('\n');
-        Assert.Equal("Changed since the setup was saved on 1 Dec 02:40:", tooltip[0]);
+        var tooltip = SetupWatch.Tooltip(SetupVerdict.Changed, many, SavedAt, now: Today).Split('\n');
+        Assert.Equal("Changed since the setup was saved on Dec 1 at 2:40 AM:", tooltip[0]);
         Assert.Equal("change 1", tooltip[1]);
         Assert.Equal($"change {SetupWatch.TooltipLines}", tooltip[SetupWatch.TooltipLines]);
         Assert.Equal("and 3 more", tooltip[SetupWatch.TooltipLines + 1]);
@@ -363,13 +368,14 @@ public class SetupWatchTests
     {
         Assert.Equal(new[]
         {
-            "setup changed since it was saved on 1 Dec 02:40:",
+            "setup changed since it was saved on Dec 1 at 2:40 AM:",
             "- mod \"Skin\" is off",
             "undo these to go back, or keep them: /helper, then Save.",
-        }, SetupWatch.Report(SetupVerdict.Changed, new[] { "mod \"Skin\" is off" }, Saved()));
+        }, SetupWatch.Report(SetupVerdict.Changed, new[] { "mod \"Skin\" is off" }, Saved(), Today));
         Assert.Equal(new[] { "setup could not be checked completely:", "- boom" }, SetupWatch.Report(SetupVerdict.Unknown, new[] { "boom" }, null));
         Assert.Equal(new[] { "no setup is saved for this character; /helper, then Save, records the current one." }, SetupWatch.Report(SetupVerdict.Hidden, Nothing, null));
-        Assert.StartsWith("setup is as saved on 1 Dec 02:40: collection \"Main look\"", Assert.Single(SetupWatch.Report(SetupVerdict.Ok, Nothing, Saved())));
+        Assert.StartsWith("setup is as saved on Dec 1 at 2:40 AM: collection \"Main look\"", Assert.Single(SetupWatch.Report(SetupVerdict.Ok, Nothing, Saved(), Today)));
+        Assert.StartsWith("setup is as saved today at 2:40 AM: ", Assert.Single(SetupWatch.Report(SetupVerdict.Ok, Nothing, Saved(), SavedAt.AddHours(1))));
     }
 
     [Fact]
@@ -413,14 +419,15 @@ public class SetupWatchTests
         Assert.Equal("Record this as the character's setup?", head);
         Assert.Equal(new[] { SetupWatch.Summary(Saved()) }, lines);
 
-        (head, lines, anything) = SetupWatch.SaveQuestion(Saved(), Now(n => n.Mods.Remove("skin")));
+        (head, lines, anything) = SetupWatch.SaveQuestion(Saved(), Now(n => n.Mods.Remove("skin")), Today);
         Assert.True(anything);
-        Assert.Equal("Keep these changes as the character's setup? They replace what was saved on 1 Dec 02:40.", head);
+        Assert.Equal("Keep these changes as the character's setup? They replace what was saved on Dec 1 at 2:40 AM.", head);
         Assert.Equal(new[] { "mod \"Skin\" is off" }, lines);
 
-        (head, lines, anything) = SetupWatch.SaveQuestion(Saved(), Now());
+        (head, lines, anything) = SetupWatch.SaveQuestion(Saved(), Now(), Today);
         Assert.False(anything);
-        Assert.Equal("Nothing differs from the setup saved on 1 Dec 02:40.", head);
+        Assert.Equal("Nothing differs from the setup saved on Dec 1 at 2:40 AM.", head);
+        Assert.Equal("Nothing differs from the setup saved yesterday at 2:40 AM.", SetupWatch.SaveQuestion(Saved(), Now(), SavedAt.AddDays(1)).Head);
         Assert.Empty(lines);
     }
 
@@ -512,9 +519,10 @@ public class SetupWatchTests
     [Fact]
     public void The_saved_setup_reads_as_labelled_values()
     {
-        var facts = SetupWatch.Facts(Saved());
+        var facts = SetupWatch.Facts(Saved(), Today);
+        Assert.Equal("Today at 2:40 AM", SetupWatch.Facts(Saved(), SavedAt.AddHours(3))[0].Value);
         Assert.Equal(new[] { "Saved", "Penumbra collection", "Mods on", "Bones edited", "Root editing", "Leg gear rule" }, facts.Select(f => f.Label));
-        Assert.Equal(SetupWatch.When(SavedAt), facts[0].Value);
+        Assert.Equal("Dec 1 at 2:40 AM", facts[0].Value);
         Assert.Equal("Main look", facts[1].Value);
         Assert.Equal("2", facts[2].Value);
         Assert.Equal(new[] { "Skin", "Walk and stance" }, facts[2].Items);

@@ -248,11 +248,11 @@ public class JobRanksTests
         Assert.Equal("today", JobRanks.Age(Read, Read.AddDays(-3)));
         Assert.False(JobRanks.Stale(Read, Read.AddDays(13)));
         Assert.True(JobRanks.Stale(Read, Read.AddDays(14)));
-        Assert.Equal("2 Dec 2026, 10:00", JobRanks.When(Read));
-        Assert.Equal("2 Dec 2026, 23:05", JobRanks.When(new DateTime(2026, 12, 2, 23, 5, 0, DateTimeKind.Local)));
+        Assert.Equal("2 Dec 2026, 10:00", Moment.Logged(Read));
+        Assert.Equal("2 Dec 2026, 23:05", Moment.Logged(new DateTime(2026, 12, 2, 23, 5, 0, DateTimeKind.Local)));
         // a reading stamped in UTC, as the file has it, is told in this computer's time
         var stamped = new DateTime(2026, 12, 2, 16, 0, 55, DateTimeKind.Utc);
-        Assert.Equal(stamped.ToLocalTime().ToString("d MMM yyyy, HH:mm", System.Globalization.CultureInfo.InvariantCulture), JobRanks.When(stamped));
+        Assert.Equal(stamped.ToLocalTime().ToString("d MMM yyyy, HH:mm", System.Globalization.CultureInfo.InvariantCulture), Moment.Logged(stamped));
     }
 
     [Fact]
@@ -260,22 +260,35 @@ public class JobRanksTests
     {
         DateTime At(int month, int day, int hour, int minute, int year = 2026) => new(year, month, day, hour, minute, 0, DateTimeKind.Local);
         var now = At(12, 3, 21, 30);
-        Assert.Equal("today at 12:00 AM", JobRanks.Spoken(At(12, 3, 0, 0), now));
-        Assert.Equal("today at 9:05 PM", JobRanks.Spoken(At(12, 3, 21, 5), now));
-        Assert.Equal("today at 12:05 PM", JobRanks.Spoken(At(12, 3, 12, 5), now));
-        Assert.Equal("yesterday at 11:40 PM", JobRanks.Spoken(At(12, 2, 23, 40), now));
+        Assert.Equal("today at 12:00 AM", Moment.Said(At(12, 3, 0, 0), now));
+        Assert.Equal("today at 9:05 PM", Moment.Said(At(12, 3, 21, 5), now));
+        Assert.Equal("today at 12:05 PM", Moment.Said(At(12, 3, 12, 5), now));
+        Assert.Equal("yesterday at 11:40 PM", Moment.Said(At(12, 2, 23, 40), now));
         // by the calendar, not by hours gone: late last night is yesterday an hour later
-        Assert.Equal("yesterday at 11:40 PM", JobRanks.Spoken(At(12, 2, 23, 40), At(12, 3, 0, 20)));
-        Assert.Equal("Dec 1 at 9:15 AM", JobRanks.Spoken(At(12, 1, 9, 15), now));
-        Assert.Equal("Nov 28 at 9:15 PM", JobRanks.Spoken(At(11, 28, 21, 15), now));
-        Assert.Equal("Dec 30, 2025 at 9:15 PM", JobRanks.Spoken(At(12, 30, 21, 15, 2025), now));
+        Assert.Equal("yesterday at 11:40 PM", Moment.Said(At(12, 2, 23, 40), At(12, 3, 0, 20)));
+        Assert.Equal("Dec 1 at 9:15 AM", Moment.Said(At(12, 1, 9, 15), now));
+        Assert.Equal("Nov 28 at 9:15 PM", Moment.Said(At(11, 28, 21, 15), now));
+        Assert.Equal("Dec 30, 2025 at 9:15 PM", Moment.Said(At(12, 30, 21, 15, 2025), now));
         // a reading stamped later than the clock here reads as today, not as a day that has not come
-        Assert.Equal("today at 11:00 PM", JobRanks.Spoken(At(12, 3, 23, 0), now));
+        Assert.Equal("today at 11:00 PM", Moment.Said(At(12, 3, 23, 0), now));
         // stamped in UTC, as the file has it
         var stamped = new DateTime(2026, 12, 3, 4, 30, 0, DateTimeKind.Utc);
-        Assert.Equal("today at " + stamped.ToLocalTime().ToString("h:mm tt", System.Globalization.CultureInfo.InvariantCulture), JobRanks.Spoken(stamped, stamped.AddMinutes(1)));
+        Assert.Equal("today at " + stamped.ToLocalTime().ToString("h:mm tt", System.Globalization.CultureInfo.InvariantCulture), Moment.Said(stamped, stamped.AddMinutes(1)));
         Assert.Equal("The two best jobs of each role in A raid.\nRead from FF Logs yesterday at 10:00 AM.\nClick for the whole list.", JobRanks.Tooltip(Whole(), Read.AddDays(1)));
         Assert.Equal("The two best jobs of each role in A raid.\nRead from FF Logs on Dec 2 at 10:00 AM (2 days ago).\nClick for the whole list.", JobRanks.Tooltip(Whole(), Read.AddDays(2)));
+    }
+
+    [Fact]
+    public void A_reading_time_that_names_no_zone_is_this_computers_own()
+    {
+        var (file, error) = JobRanks.FromJson("{ \"Version\": 1, \"Read\": \"2026-12-02T20:00:00\", \"Title\": \"A raid\", \"Jobs\": [ { \"Job\": \"Viper\", \"Score\": 1 } ] }");
+        Assert.Null(error);
+        var now = new DateTime(2026, 12, 4, 9, 0, 0, DateTimeKind.Local);
+        Assert.Equal("The two best jobs of each role in A raid.\nRead from FF Logs on Dec 2 at 8:00 PM (2 days ago).\nClick for the whole list.", JobRanks.Tooltip(file!, now));
+        Assert.Equal(2, JobRanks.Days(file!.Read, now));
+        // the same moment written with its zone, as the page's script writes it, says the same wherever this runs
+        var stamped = new DateTime(2026, 12, 2, 12, 0, 0, DateTimeKind.Utc);
+        Assert.Equal(Moment.Said(stamped.ToLocalTime(), stamped.AddDays(5)), Moment.Said(stamped, stamped.AddDays(5)));
     }
 
     [Fact]

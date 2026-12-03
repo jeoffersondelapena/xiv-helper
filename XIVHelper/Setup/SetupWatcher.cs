@@ -363,7 +363,7 @@ internal sealed class SetupWatcher : IDisposable
             saved = null;
             savedError = SavedUnreadable(ex.Message);
         }
-        diag?.Invoke(saved is not null ? $"setup: saved setup of {SetupWatch.When(saved.SavedAt)}: {SetupWatch.Summary(saved)}" : $"setup: {savedError}");
+        diag?.Invoke(saved is not null ? $"setup: saved setup of {Moment.Logged(saved.SavedAt)}: {SetupWatch.Summary(saved)}" : $"setup: {savedError}");
         // on screen from the login on; the first look that works replaces it
         if (saved is not null) Show(SetupVerdict.Checking, Array.Empty<string>());
     }

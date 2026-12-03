@@ -136,10 +136,13 @@ public class StanceWatchTests
         Assert.Equal("stance: release (NoTank), territory 1054, action 28 on in RSR", StanceWatch.ReleaseTrace(StanceRelease.NoTank, 1054, 28));
         Assert.Contains("42", StanceWatch.NewTankJobTrace(42));
         var at = new DateTime(2026, 11, 29, 21, 5, 0);
-        Assert.Contains("21:05", StanceWatch.BrokenNote("boom", at));
-        Assert.Contains("boom", StanceWatch.MarkerNote("boom", at));
-        Assert.Contains("will not raise the tank stance", StanceWatch.DeafNote(on: true, 28, at));
-        Assert.Contains("raises the tank stance as before", StanceWatch.DeafNote(on: false, 28, at));
+        Assert.Equal("the alliance stance watch stopped working on Nov 29 at 9:05 PM (boom); RSR raises the tank stance in alliance raids as before", StanceWatch.BrokenNote("boom", at));
+        Assert.Contains(" on Nov 29 at 9:05 PM (boom)", StanceWatch.MarkerNote("boom", at));
+        Assert.Contains(" on Nov 29 at 9:05 PM", StanceWatch.BlindNote(at));
+        // no second "on" after "switch action 28 on"
+        Assert.StartsWith($"RSR did not switch action 28 on for the alliance stance watch (Nov 29 at 9:05 PM, {StanceWatch.ConfirmTries} tries); RSR will not raise the tank stance", StanceWatch.DeafNote(on: true, 28, at));
+        Assert.StartsWith($"RSR did not switch action 28 off for the alliance stance watch (Nov 29 at 9:05 PM, {StanceWatch.ConfirmTries} tries); RSR raises the tank stance as before", StanceWatch.DeafNote(on: false, 28, at));
+        Assert.Equal("RSR still queues presses of the stance button (action 28) on Nov 29 at 9:05 PM; a stance dropped with nothing targeted may come back", StanceWatch.QueueNote(28, at));
         Assert.Contains("unchecked", StanceWatch.BlindNote(at));
     }
 }

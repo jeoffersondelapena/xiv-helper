@@ -207,6 +207,7 @@ internal sealed class HelperWindow : IDisposable
         private ulong saidFor;
         private SetupWatcher.Outcome? said;
         private SetupSnapshot? factsOf;
+        private DateTime factsDay;
         private List<SetupFact> facts = new();
 
         // a new id: the window that sized itself left a size behind under the old one
@@ -387,7 +388,7 @@ internal sealed class HelperWindow : IDisposable
             using (M3Card.Begin("##ranksSource", "Where the numbers are from", FontAwesomeIcon.Database))
             {
                 M3Widgets.RowValue("Page", file.Title.Length > 0 ? file.Title : "FF Logs", file.View.Length > 0 ? file.View : null);
-                M3Widgets.RowValue("Read", Sentence(JobRanks.Spoken(file.Read, now)), JobRanks.Days(file.Read, now) < 2 ? null : Sentence(JobRanks.Age(file.Read, now)));
+                M3Widgets.RowValue("Read", Moment.Alone(file.Read, now), JobRanks.Days(file.Read, now) < 2 ? null : Sentence(JobRanks.Age(file.Read, now)));
                 if (JobRanks.Link(file) is { } link && M3Widgets.RowButton("FF Logs", "Open the page", "In this computer's browser.", M3ButtonStyle.Tonal, FontAwesomeIcon.ExternalLinkAlt))
                     Dalamud.Utility.Util.OpenLink(link);
                 ImGui.Dummy(new Vector2(0f, M3.Space1));
@@ -632,9 +633,11 @@ internal sealed class HelperWindow : IDisposable
 
         private void DrawSaved(SetupSnapshot saved)
         {
-            if (!ReferenceEquals(saved, factsOf))
+            // "today" in them is true for a day
+            if (!ReferenceEquals(saved, factsOf) || factsDay != DateTime.Today)
             {
                 factsOf = saved;
+                factsDay = DateTime.Today;
                 facts = SetupWatch.Facts(saved);
             }
             foreach (var fact in facts)

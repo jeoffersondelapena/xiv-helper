@@ -121,7 +121,7 @@ public sealed class Plugin : IDalamudPlugin
             // an entry that is not there reads as "nothing changed"; the note says it is the watch that is missing
             log.Error(ex, "the setup watch could not be set up");
             diag?.Write($"setup watch unavailable: {ex.GetType().Name}: {ex.Message}");
-            AttentionFile.Set(AttentionPath, "Setup", $"the setup indicator could not be set up at {DateTime.Now:HH:mm} ({ex.GetType().Name}: {ex.Message}); changed mods or Customize+ edits are not shown in the info bar");
+            AttentionFile.Set(AttentionPath, "Setup", $"the setup indicator could not be set up on {Moment.Kept(DateTime.Now)} ({ex.GetType().Name}: {ex.Message}); changed mods or Customize+ edits are not shown in the info bar");
         }
         settings = new SettingsStore(Path.Combine(pluginInterface.ConfigDirectory.FullName, SettingsFile.FileName), diag is null ? null : diag.Write);
         try
@@ -150,7 +150,7 @@ public sealed class Plugin : IDalamudPlugin
             // a game patch can move the hooked functions; the rest of the plugin must not go down with the button
             log.Error(ex, "the RSR hotbar button could not be set up");
             diag?.Write($"RSR button unavailable: {ex.GetType().Name}: {ex.Message}");
-            AttentionFile.Set(AttentionPath, "RSRButton", $"the RSR hotbar button could not be set up at {DateTime.Now:HH:mm} ({ex.GetType().Name}: {ex.Message})");
+            AttentionFile.Set(AttentionPath, "RSRButton", $"the RSR hotbar button could not be set up on {Moment.Kept(DateTime.Now)} ({ex.GetType().Name}: {ex.Message})");
         }
         try
         {
@@ -166,7 +166,7 @@ public sealed class Plugin : IDalamudPlugin
             // the window's component library is a file of its own; the watches run without it
             log.Error(ex, "the window could not be set up");
             diag?.Write($"window unavailable: {ex.GetType().Name}: {ex.Message}");
-            AttentionFile.Set(AttentionPath, "Window", $"the /helper window could not be set up at {DateTime.Now:HH:mm} ({ex.GetType().Name}: {ex.Message}); a setup cannot be saved or forgotten until it loads");
+            AttentionFile.Set(AttentionPath, "Window", $"the /helper window could not be set up on {Moment.Kept(DateTime.Now)} ({ex.GetType().Name}: {ex.Message}); a setup cannot be saved or forgotten until it loads");
         }
         // last: the plugin is built off the game's thread, and a command typed meanwhile needs everything above
         commands.AddHandler(Command, new CommandInfo(OnCommand)

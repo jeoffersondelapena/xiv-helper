@@ -119,7 +119,7 @@ public static class ReviveWatch
     public const string DefendLine = "a mob attacked outside BOCCHI's activities; RSR and BossMod Reborn switched on to fight back, the way BOCCHI sets them. Nothing to do.";
 
     public static string DefenceNote(string preset, DateTime at) =>
-        $"BossMod Reborn has no preset named \"{preset}\" since {at:HH:mm}; a stray fight gets RSR alone, which only hits a target picked by hand";
+        $"BossMod Reborn has no preset named \"{preset}\" since {Moment.Kept(at)}; a stray fight gets RSR alone, which only hits a target picked by hand";
 
     /// <summary>Whether the death is still "inside an activity": only a death BOCCHI took in a FATE or a CE holds the return, and only
     /// while that activity still runs. A death to a stray mob, or with BOCCHI's state unreadable, follows the game's own tests.</summary>
@@ -135,10 +135,10 @@ public static class ReviveWatch
 
     // attention notes: lowercase problem, time, consequence; XIV Helper repeats them with the paste-it-on instruction until cleared
     public static string BocchiNote(string problem, DateTime at) =>
-        $"cannot tell whether BOCCHI is running since {at:HH:mm} ({problem}); a loaded BOCCHI counts as running until this is fixed";
+        $"cannot tell whether BOCCHI is running since {Moment.Kept(at)} ({problem}); a loaded BOCCHI counts as running until this is fixed";
 
     public static string ReviveNote(string problem, DateTime at) =>
-        $"the revive watch stopped working at {at:HH:mm} ({problem}); raises and returns are yours until it heals";
+        $"the revive watch stopped working on {Moment.Kept(at)} ({problem}); raises and returns are yours until it heals";
 
     public static string ReturnLine(int waitedSeconds) =>
         $"dead for {waitedSeconds} s with no raise; returning to camp. BOCCHI carries on from there.";

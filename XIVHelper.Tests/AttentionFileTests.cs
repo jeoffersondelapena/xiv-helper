@@ -7,8 +7,8 @@ public class AttentionFileTests
     [Fact]
     public void A_note_replaces_its_sources_line_and_leaves_the_others()
     {
-        var text = AttentionFile.Lines("IINACT: the parser stalled at 10:41\nRSRButton: old\n", "RSRButton", "could not be set up at 12:00");
-        Assert.Equal("IINACT: the parser stalled at 10:41\nRSRButton: could not be set up at 12:00\n", text);
+        var text = AttentionFile.Lines("IINACT: the parser stalled on Dec 3 at 10:41 AM\nRSRButton: old\n", "RSRButton", "could not be set up on Dec 3 at 12:00 PM");
+        Assert.Equal("IINACT: the parser stalled on Dec 3 at 10:41 AM\nRSRButton: could not be set up on Dec 3 at 12:00 PM\n", text);
     }
 
     [Fact]

@@ -96,6 +96,18 @@ the shipped library's metadata and fails when `_pages` is gone or no longer a li
 2026-12-03 in the build before "Save" (diagnostic log): every order written was taken by the sidebar within 20 ms,
 none refused. Not seen in the game yet: the Save and Discard buttons, and how the page looks.
 
+**How a time is said.** Every time the player reads is worded one way, by `Moment.cs` (tested): "today at 9:05 PM",
+"yesterday at 11:40 PM", and from two days back the date, "Nov 28 at 9:15 PM", with the year once it is another one.
+After a verb a date takes "on" ("saved on Dec 1 at 2:40 AM", "saved today at 2:40 AM"). That goes for the window, the
+info bar tooltips, the chat lines and the questions. A note that is kept and shown again on a later day (the attention
+file) cannot say "today", so it carries the date in the same form, without the year: "stopped working on Dec 3 at
+2:05 PM". Where "on" would read as part of the sentence the moment stands in brackets ("take it from there by hand
+(Nov 13 at 5:40 PM)", "did not switch action 28 on ... (Nov 29 at 9:05 PM, 3 tries)"). The Mac-side watchers word
+their notes the same way (`attention.kept` in xiv-mac-tools), with "(noted Dec 3 at 3:43 PM)" for a standing note. Until
+2026-12-03 the notes had a bare 24-hour time, the saved setup "1 Dec 02:40" and the job rankings a form of their own.
+The diagnostic log is not for the player and keeps exact forms (`[HH:mm:ss.fff]` at the start of each line, which the
+Mac-side watcher reads, and "3 Dec 2026, 00:00" inside a line).
+
 ## The RSR hotbar button
 
 Rotation Solver Reborn runs in Manual mode here and is started and stopped by hand, so the plugin adds one
@@ -578,7 +590,7 @@ It puts the file's text on the clipboard; save that as `job-ranks.json` in the p
 The numbers are the page's own. "Score" is the column the page sorts by: with "All Percentiles" chosen that is the
 75th percentile, the upper edge of each job's box in the chart (read in the page's script, 2026-12-02). "Max" is the
 page's highest number for the job and may be left out. `View` holds the filters as the page words them and `Read` the
-moment of the reading, in UTC (a time without `Z` or an offset is taken as UTC too). The script stops without copying
+moment of the reading, in UTC (a time without `Z` or an offset is taken as this computer's own). The script stops without copying
 anything when a job has no name or no score above zero, so a page laid out differently does not give a file of zeros.
 It ran on the live page on 2026-12-02, and the plugin's own code read what it made. The file looks like this (numbers
 made up):

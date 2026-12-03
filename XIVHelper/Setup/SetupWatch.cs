@@ -432,22 +432,22 @@ public static class SetupWatch
         return names.Count == 0 ? null : string.Join(" + ", names);
     }
 
-    public static string When(DateTime at) => at.ToString("d MMM HH:mm", CultureInfo.InvariantCulture);
-
-    public static string Tooltip(SetupVerdict verdict, IReadOnlyList<string> lines, DateTime savedAt, string? template = null)
+    /// <param name="now">The moment the words are for; this one when left out.</param>
+    public static string Tooltip(SetupVerdict verdict, IReadOnlyList<string> lines, DateTime savedAt, string? template = null, DateTime? now = null)
     {
+        var saved = Moment.On(savedAt, now ?? DateTime.Now);
         var uses = string.IsNullOrWhiteSpace(template) ? "" : $"\nCustomize+ template in use: {template}";
         switch (verdict)
         {
             case SetupVerdict.Ok:
-                return $"Mods and Customize+ edits are as saved on {When(savedAt)}.{uses}\nClick for the window.";
+                return $"Mods and Customize+ edits are as saved {saved}.{uses}\nClick for the window.";
             case SetupVerdict.Checking:
                 return "Just logged in or loaded: a difference seen now may only be a plugin still starting.";
             case SetupVerdict.Changed:
             case SetupVerdict.Unknown:
                 var shown = lines.Take(TooltipLines).ToList();
                 if (lines.Count > shown.Count) shown.Add($"and {lines.Count - shown.Count} more");
-                var head = verdict == SetupVerdict.Changed ? $"Changed since the setup was saved on {When(savedAt)}:" : "The setup could not be checked completely:";
+                var head = verdict == SetupVerdict.Changed ? $"Changed since the setup was saved {saved}:" : "The setup could not be checked completely:";
                 var foot = verdict == SetupVerdict.Changed ? "Click for the window: it lists everything and can keep this state." : "Click for the window.";
                 return string.Join("\n", shown.Prepend(head).Append(foot)) + uses;
             default:
@@ -456,16 +456,17 @@ public static class SetupWatch
     }
 
     /// <summary>The chat lines for a click on the entry and for the command.</summary>
-    public static List<string> Report(SetupVerdict verdict, IReadOnlyList<string> lines, SetupSnapshot? saved)
+    public static List<string> Report(SetupVerdict verdict, IReadOnlyList<string> lines, SetupSnapshot? saved, DateTime? now = null)
     {
+        var when = saved is null ? "" : Moment.On(saved.SavedAt, now ?? DateTime.Now);
         switch (verdict)
         {
             case SetupVerdict.Ok:
-                return new List<string> { $"setup is as saved on {When(saved!.SavedAt)}: {Summary(saved)}." };
+                return new List<string> { $"setup is as saved {when}: {Summary(saved!)}." };
             case SetupVerdict.Checking:
                 return new List<string> { "setup: just logged in or loaded, and a difference seen now may only be a plugin still starting; ask again in a few seconds." };
             case SetupVerdict.Changed:
-                return lines.Select(l => "- " + l).Prepend($"setup changed since it was saved on {When(saved!.SavedAt)}:")
+                return lines.Select(l => "- " + l).Prepend($"setup changed since it was saved {when}:")
                     .Append($"undo these to go back, or keep them: {KeepHint}.").ToList();
             case SetupVerdict.Unknown:
                 return lines.Select(l => "- " + l).Prepend("setup could not be checked completely:").ToList();
@@ -499,9 +500,9 @@ public static class SetupWatch
     public static List<string> ModNames(SetupSnapshot snapshot) => snapshot.Mods.Values.Select(m => m.Name).OrderBy(n => n, StringComparer.Ordinal).ToList();
 
     /// <summary>The saved setup as labelled values, for the window; <see cref="Summary"/> says the same in one line.</summary>
-    public static List<SetupFact> Facts(SetupSnapshot snapshot)
+    public static List<SetupFact> Facts(SetupSnapshot snapshot, DateTime? now = null)
     {
-        var facts = new List<SetupFact> { new("Saved", When(snapshot.SavedAt)) };
+        var facts = new List<SetupFact> { new("Saved", Moment.Alone(snapshot.SavedAt, now ?? DateTime.Now)) };
         if (!snapshot.PenumbraLoaded) facts.Add(new("Penumbra", "not loaded"));
         else
         {
@@ -555,13 +556,14 @@ public static class SetupWatch
 
     /// <summary>What a press on Save would do, for the question the window asks first: the changes it would keep, or
     /// the state it would record when nothing is saved yet. <c>Anything</c> is false when a save would change nothing.</summary>
-    public static (string Head, IReadOnlyList<string> Lines, bool Anything) SaveQuestion(SetupSnapshot? saved, SetupSnapshot now)
+    public static (string Head, IReadOnlyList<string> Lines, bool Anything) SaveQuestion(SetupSnapshot? saved, SetupSnapshot current, DateTime? now = null)
     {
-        if (saved is null) return ("Record this as the character's setup?", new[] { Summary(now) }, true);
-        var lines = Differences(saved, now);
+        if (saved is null) return ("Record this as the character's setup?", new[] { Summary(current) }, true);
+        var lines = Differences(saved, current);
+        var when = Moment.On(saved.SavedAt, now ?? DateTime.Now);
         return lines.Count == 0
-            ? ($"Nothing differs from the setup saved on {When(saved.SavedAt)}.", Array.Empty<string>(), false)
-            : ($"Keep these changes as the character's setup? They replace what was saved on {When(saved.SavedAt)}.", lines, true);
+            ? ($"Nothing differs from the setup saved {when}.", Array.Empty<string>(), false)
+            : ($"Keep these changes as the character's setup? They replace what was saved {when}.", lines, true);
     }
 
     public const string ForgetQuestion = "Forget this character's setup? Its info bar entry goes away and nothing is watched until a new one is saved.";

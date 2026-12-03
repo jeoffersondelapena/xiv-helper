@@ -198,7 +198,7 @@ public static class JobRanks
     }
 
     /// <summary>Whole days between the two, by the calendar of this computer.</summary>
-    public static int Days(DateTime read, DateTime now) => Math.Max(0, (now.ToLocalTime().Date - read.ToLocalTime().Date).Days);
+    public static int Days(DateTime read, DateTime now) => Moment.Days(read, now);
 
     public static bool Stale(DateTime read, DateTime now) => Days(read, now) >= StaleDays;
 
@@ -209,23 +209,6 @@ public static class JobRanks
         var days => $"{days} days ago",
     };
 
-    // the log's form, with the time of day: the page is worked out anew about daily, so two readings of one day can differ
-    public static string When(DateTime read) => read.ToLocalTime().ToString("d MMM yyyy, HH:mm", CultureInfo.InvariantCulture);
-
-    /// <summary>The reading's moment as one would say it: "today at 9:05 PM", "yesterday at 11:40 PM",
-    /// "Nov 28 at 9:15 PM", and with the year once it is another one.</summary>
-    public static string Spoken(DateTime read, DateTime now)
-    {
-        var local = read.ToLocalTime();
-        var day = Days(read, now) switch
-        {
-            0 => "today",
-            1 => "yesterday",
-            _ => local.ToString(local.Year == now.ToLocalTime().Year ? "MMM d" : "MMM d, yyyy", CultureInfo.InvariantCulture),
-        };
-        return $"{day} at {local.ToString("h:mm tt", CultureInfo.InvariantCulture)}";
-    }
-
     public static string Number(double value) => value.ToString("0.00", CultureInfo.InvariantCulture);
 
     public static string Tooltip(RanksFile file, DateTime now)
@@ -233,7 +216,7 @@ public static class JobRanks
         var what = file.Title.Length > 0 ? $"The two best jobs of each role in {file.Title}." : "The two best jobs of each role.";
         var old = Stale(file.Read, now) ? " The numbers are old." : "";
         // "today" and "yesterday" are their own age
-        var when = Days(file.Read, now) < 2 ? Spoken(file.Read, now) : $"on {Spoken(file.Read, now)} ({Age(file.Read, now)})";
+        var when = Days(file.Read, now) < 2 ? Moment.Said(file.Read, now) : $"on {Moment.Said(file.Read, now)} ({Age(file.Read, now)})";
         return $"{what}\nRead from FF Logs {when}.{old}\nClick for the whole list.";
     }
 
@@ -247,7 +230,7 @@ public static class JobRanks
         if (file is null) return $"ranks: no file ({why})";
         var unknown = Unknown(rows);
         var bar = BarText(Bar(rows, BarStyle.Letters));
-        return $"ranks: {rows.Count} job{(rows.Count == 1 ? "" : "s")} read on {When(file.Read)} ({why}); bar {(bar.Length > 0 ? bar : "empty")}"
+        return $"ranks: {rows.Count} job{(rows.Count == 1 ? "" : "s")} read on {Moment.Logged(file.Read)} ({why}); bar {(bar.Length > 0 ? bar : "empty")}"
                + (unknown > 0 ? $"; {unknown} of them no job of this game" : "");
     }
 }

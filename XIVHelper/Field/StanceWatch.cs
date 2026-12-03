@@ -123,18 +123,19 @@ public static class StanceWatch
     public static string NewTankJobTrace(uint job) => $"stance: tank job {job} is new to this build; its stance is not watched or held";
 
     public static string BrokenNote(string problem, DateTime at)
-        => $"the alliance stance watch stopped working at {at:HH:mm} ({problem}); RSR raises the tank stance in alliance raids as before";
+        => $"the alliance stance watch stopped working on {Moment.Kept(at)} ({problem}); RSR raises the tank stance in alliance raids as before";
 
     public static string MarkerNote(string problem, DateTime at)
-        => $"the alliance stance watch could not write its marker at {at:HH:mm} ({problem}); it holds nothing until that works";
+        => $"the alliance stance watch could not write its marker on {Moment.Kept(at)} ({problem}); it holds nothing until that works";
 
     public static string DeafNote(bool on, uint action, DateTime at)
-        => $"RSR did not switch action {action} {(on ? "on" : "off")} for the alliance stance watch at {at:HH:mm} ({ConfirmTries} tries); "
+        // the moment in brackets: after "switch action N on" a second "on" would read as part of it
+        => $"RSR did not switch action {action} {(on ? "on" : "off")} for the alliance stance watch ({Moment.Kept(at)}, {ConfirmTries} tries); "
            + (on ? "RSR will not raise the tank stance on this job until its Actions tab has it ticked again" : "RSR raises the tank stance as before");
 
     public static string QueueNote(uint action, DateTime at)
-        => $"RSR still queues presses of the stance button (action {action}) at {at:HH:mm}; a stance dropped with nothing targeted may come back";
+        => $"RSR still queues presses of the stance button (action {action}) on {Moment.Kept(at)}; a stance dropped with nothing targeted may come back";
 
     public static string BlindNote(DateTime at)
-        => $"the alliance stance watch could not read RSR's action switches at {at:HH:mm}; it sends its changes unchecked";
+        => $"the alliance stance watch could not read RSR's action switches on {Moment.Kept(at)}; it sends its changes unchecked";
 }

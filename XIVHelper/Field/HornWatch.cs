@@ -92,8 +92,9 @@ public static class HornWatch
 
     public static string MenuDetail(IReadOnlyList<string> entries) => $" (the menu offered: {Describe(entries)})";
 
+    // the moment in brackets: "by hand on Dec 3" would read as when to do it
     public static string GaveUpNote(string reason, DateTime at, bool sentHome) =>
-        $"{reason} at {at:HH:mm}; {(sentHome ? "Lifestream was asked to take the character home" : "the character is standing outside the horn, Lifestream could not be asked to take it home")}";
+        $"{reason} ({Moment.Kept(at)}); {(sentHome ? "Lifestream was asked to take the character home" : "the character is standing outside the horn, Lifestream could not be asked to take it home")}";
 
     public static string HomeLine(bool sent) => sent
         ? "asked Lifestream to take the character home."
@@ -103,7 +104,7 @@ public static class HornWatch
     public const string NotInVillageLine = "re-entry starts from Phantom Village; go there first.";
     public const string OffLine = "re-entry is off; /helper horn on first.";
 
-    public static string BrokenNote(string problem, DateTime at) => $"the re-entry stopped working at {at:HH:mm} ({problem}); go back in by hand";
+    public static string BrokenNote(string problem, DateTime at) => $"the re-entry stopped working on {Moment.Kept(at)} ({problem}); go back in by hand";
 
     public static string EnteredLine(string horn) => $"back in {horn}; BOCCHI started.";
 }
