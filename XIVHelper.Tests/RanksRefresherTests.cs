@@ -604,6 +604,19 @@ public sealed class RanksRefresherTests : IDisposable
         Assert.Equal(new[] { "token" }, site.Sequence());
     }
 
+    [Theory]
+    [InlineData("{\"message\":\"Server Error.\"}", "FF Logs answered HTTP 500 (Server Error)")]
+    [InlineData("{\"message\":\".\"}", "FF Logs answered HTTP 500")]
+    [InlineData("{\"message\":\" \"}", "FF Logs answered HTTP 500")]
+    [InlineData("{\"error\":\"Too busy.\"}", "FF Logs answered HTTP 500 (Too busy)")]
+    public async Task A_refusal_is_said_in_its_own_words_with_the_one_full_stop_of_the_page(string body, string why)
+    {
+        site.Instead = what => what == "start" ? Site.Json(HttpStatusCode.InternalServerError, body) : null;
+        var state = await Pressed();
+        Assert.Equal((RefreshPhase.Failed, why), (state.Phase, state.Text));
+        Assert.Equal($"Failed today at 5:42 PM: {why}.", RanksRefresher.Line(state, null, now));
+    }
+
     [Fact]
     public async Task A_job_FF_Logs_has_no_list_for_on_any_boss_is_left_out_and_named()
     {
@@ -613,7 +626,7 @@ public sealed class RanksRefresherTests : IDisposable
         Assert.Equal(ExpectedBar(), Bar());
         Assert.DoesNotContain(new RanksReader(FilePath, Jobs).Rows, row => row.Name == "Sage");
         Assert.Contains(said, line => line.StartsWith("ranks api: Second: ", StringComparison.Ordinal)
-                                      && line.EndsWith("; no list for Sage (Invalid class and spec specified.)", StringComparison.Ordinal));
+                                      && line.EndsWith("; no list for Sage (Invalid class and spec specified)", StringComparison.Ordinal));
     }
 
     [Fact]
@@ -638,9 +651,11 @@ public sealed class RanksRefresherTests : IDisposable
         await Pressed();
         var old = File.ReadAllText(FilePath);
         Fill(new Random(7));
-        site.Refused[(boss, "Sage")] = "Server busy";
+        site.Refused[(boss, "Sage")] = "Server busy.";
         var state = await Pressed();
         Assert.Equal((RefreshPhase.Failed, why), (state.Phase, state.Text));
+        // one full stop on the page, the sentence's own
+        Assert.Equal($"Failed today at 5:42 PM: {why}.", RanksRefresher.Line(state, null, now));
         // seen at the first boss that differs, and nothing is asked after it
         Assert.Equal(last, site.Sequence().Last());
         Assert.Equal(old, File.ReadAllText(FilePath));

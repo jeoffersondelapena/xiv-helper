@@ -100,8 +100,8 @@ public sealed class FflogsClient : IDisposable
         if (answer.Challenge) return "FF Logs answered with a check for a human, which this plugin does not answer";
         if (answer.Status == HttpStatusCode.TooManyRequests)
             return "FF Logs says this key's hourly allowance is used up" + (answer.RetrySeconds is { } seconds ? $"; it is whole again in {Fflogs.Minutes(seconds)}" : "");
-        var said = Said(answer.Body, "message") ?? Said(answer.Body, "error");
-        return $"FF Logs answered HTTP {(int)answer.Status}" + (string.IsNullOrWhiteSpace(said) ? "" : $" ({Fflogs.Clip(said)})");
+        var said = Fflogs.Clip(Said(answer.Body, "message") ?? Said(answer.Body, "error"));
+        return $"FF Logs answered HTTP {(int)answer.Status}" + (said.Length == 0 ? "" : $" ({said})");
     }
 
     private static string? Said(string body, string name)

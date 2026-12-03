@@ -274,8 +274,10 @@ public sealed class FflogsTests
     }
 
     [Theory]
-    [InlineData("{\"errors\":[{\"message\":\"Cannot query field \\\"nothing\\\" on type \\\"Query\\\".\"}]}", "FF Logs refused the question (Cannot query field \"nothing\" on type \"Query\".)")]
+    [InlineData("{\"errors\":[{\"message\":\"Cannot query field \\\"nothing\\\" on type \\\"Query\\\".\"}]}", "FF Logs refused the question (Cannot query field \"nothing\" on type \"Query\")")]
     [InlineData("{\"errors\":[{}],\"data\":{}}", "FF Logs refused the question (no reason given)")]
+    [InlineData("{\"errors\":[{\"message\":\"\"}]}", "FF Logs refused the question (no reason given)")]
+    [InlineData("{\"errors\":[{\"message\":\" . \"}]}", "FF Logs refused the question (no reason given)")]
     [InlineData("<html><title>Just a moment...</title></html>", "FF Logs' answer could not be read (")]
     [InlineData("{\"message\":\"\"}", "FF Logs' answer holds no data")]
     [InlineData("{\"data\":null}", "FF Logs' answer holds no data")]
@@ -318,7 +320,7 @@ public sealed class FflogsTests
         Assert.Empty(ranks.Amounts["BlackMage"]);
         Assert.Empty(ranks.Amounts["Sage"]);
         Assert.Equal(new Dictionary<string, int> { ["JP"] = 1, ["NA"] = 1, ["?"] = 1 }, ranks.Regions);
-        Assert.Equal(new Dictionary<string, string> { ["BlackMage"] = "Invalid class and spec specified." }, ranks.Refused);
+        Assert.Equal(new Dictionary<string, string> { ["BlackMage"] = "Invalid class and spec specified" }, ranks.Refused);
         Assert.Equal(new FflogsBudget(1000, 70.5, 250, 53, 1800), ranks.Budget);
         // the two lists sent: a refusal is none
         Assert.Equal(2, ranks.Sent);
@@ -349,7 +351,7 @@ public sealed class FflogsTests
     {
         Assert.Equal((null, "FF Logs does not know the boss Vamp Fatale"), Fflogs.ReadRanks("{\"data\":{\"worldData\":{\"encounter\":null}}}", Boss, Three));
         const string refused = "{\"data\":{\"worldData\":{\"encounter\":{\"j0\":{\"error\":\"Invalid class and spec specified.\"},\"j1\":{\"error\":\"Other\"},\"j2\":{\"page\":1}}}}}";
-        Assert.Equal((null, "FF Logs gave no leaderboard for Vamp Fatale (Invalid class and spec specified.)"), Fflogs.ReadRanks(refused, Boss, Three));
+        Assert.Equal((null, "FF Logs gave no leaderboard for Vamp Fatale (Invalid class and spec specified)"), Fflogs.ReadRanks(refused, Boss, Three));
     }
 
     [Fact]
@@ -534,5 +536,11 @@ public sealed class FflogsTests
         Assert.Equal("one two three", Fflogs.Clip(" one\r\n two\t\tthree "));
         Assert.Equal(163, Fflogs.Clip(new string('x', 400)).Length);
         Assert.Equal("", Fflogs.Clip(null));
+        // put into a sentence that closes itself
+        Assert.Equal("Access to the path is denied", Fflogs.Clip("Access to the path is denied."));
+        Assert.Equal("Just a moment", Fflogs.Clip("Just a moment... \n"));
+        Assert.Equal("denied", Fflogs.Clip("denied ."));
+        Assert.Equal("", Fflogs.Clip(" . "));
+        Assert.Equal("v1.2 of it", Fflogs.Clip("v1.2 of it"));
     }
 }

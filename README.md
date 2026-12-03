@@ -84,7 +84,8 @@ passed over. Every game window looks at the file every five seconds, and a chang
 that moment, so a second window does not write an older order back. The file is written beside itself (a draft per
 game window) and moved into place, so the other window never reads half of it; a move the other window's read holds
 up is tried three times with a pause of two thousandths of a second, whether it is refused as a file in use or as no
-access (the hold-up itself is taken from how Windows shares files and was not tried under Wine).
+access (under the launcher's Wine a move onto a file another process has open is refused as no access: seen on
+2026-12-03 with the job rankings' file, whose move is made the same way; this file's own was not tried there).
 What goes wrong with the file is said on the page, each case in its own words. A file whose text cannot be read: the
 defaults are in use and the next change replaces it. A file that cannot be opened: the defaults are in use, a change
 made meanwhile stays in memory and is not written, since the file may hold an order worth keeping, and the file is
@@ -623,8 +624,16 @@ new key without a subscription (the API's own `rateLimitData`, 2026-12-03). A re
   failed before any read) the one that waited reads. The lock file stays in the folder, and its text is the time and
   the reason of the failure that is remembered, or nothing. A window that ends, however it ends, lets go of it with
   everything else it has open, so there is nothing to clear away. That one window's open file keeps the other out is
-  how Windows shares files and how the tests see it on macOS; two windows asking in the same seconds were not tried
-  under Wine, and if it did not hold there, both would read and each would write a whole file.
+  how Windows shares files and how the tests see it on macOS. Under Wine it was tried outside the game on 2026-12-03:
+  this code in two Windows processes on the launcher's Wine (11.17) with the game's own .NET runtime (10.0.14), in a
+  Wine prefix of their own, against a stand-in for FF Logs. The second open is refused as a file in use
+  (`IOException`, 0x80070020). Of two that pressed, and of two that logged in, while one was reading or a hundredth
+  of a second apart, one read and the other waited and asked nothing; when the reading one was killed, the one that
+  waited read within about a second. A move onto the rankings file while another process had it open was refused as
+  no access (`UnauthorizedAccessException`, 0x80070005) and went through on a later try once that process closed it;
+  held longer than the five tries, the reading failed with that reason, the old file stayed and no draft was left.
+  Both game windows are served by one Wine server (one `wineserver` process and one server folder, seen with two
+  windows open that day), which is what makes this hold between them.
 
 An answer says what was spent before its own question. The second refresh of 2026-12-03 ended on an answer that said
 84 reads were used, and a question twenty minutes later said 105; the first had ended 21 short in the same way. So the
@@ -751,8 +760,8 @@ its switch off and on, and clicks on it. The reading from the API ran in the gam
 diagnostic logs): a login read the tier in six seconds and the entry changed with it, the other window's login eight
 minutes later asked nothing, a press of "Refresh" read again in five seconds, and the other window showed those
 numbers two seconds after. The reads FF Logs said were used went 0, 105 and 210, and the numbers were those read
-outside the game. Two windows asking in the same seconds were not tried, and how the page and the entry look was not
-checked against a picture.
+outside the game. Two windows asking in the same seconds were not tried in the game (under Wine outside it they
+were, see "One window reads at a time" above), and how the page and the entry look was not checked against a picture.
 
 Each load of the file, each change of the entry's text, its hiding and each click goes to the diagnostic log (`ranks:
 21 jobs read on 3 Dec 2026, 17:59 (login); bar D:SAM|VPR, ...`), and so does each step of a reading (`ranks api:

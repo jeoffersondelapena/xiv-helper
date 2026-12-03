@@ -272,7 +272,8 @@ public static class Fflogs
 
     public static string Clip(string? text)
     {
-        var line = string.Join(' ', (text ?? "").Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
+        // the sentence it is put into closes itself
+        var line = string.Join(' ', (text ?? "").Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries)).TrimEnd('.', ' ');
         return line.Length <= 160 ? line : line[..160] + "...";
     }
 
@@ -294,7 +295,7 @@ public static class Fflogs
         if (Has(root, "errors", JsonValueKind.Array, out var errors) && errors.GetArrayLength() > 0)
         {
             var said = Has(errors[0], "message", JsonValueKind.String, out var message) ? message.GetString() : null;
-            why = $"FF Logs refused the question ({Clip(said ?? "no reason given")})";
+            why = $"FF Logs refused the question ({(Clip(said) is { Length: > 0 } words ? words : "no reason given")})";
         }
         else if (!Has(root, "data", JsonValueKind.Object, out _)) why = "FF Logs' answer holds no data";
         if (why is null) return document;
