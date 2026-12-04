@@ -117,7 +117,7 @@ Mac-side watcher reads, and "3 Dec 2026, 00:00" inside a line).
 
 Rotation Solver Reborn runs in Manual mode here and is started and stopped by hand, so the plugin adds one
 action to the game's hotbars: it shows whether RSR is running (two icons) and a press flips it between Off
-and Manual through `/rotation manual` and `/rotation off` (Auto in Frontline on a ranged job, below). The game never shipped such an action, so the
+and Manual through `/rotation manual` and `/rotation off` (Auto in Frontline, below). The game never shipped such an action, so the
 plugin injects a row the way Wrath Combo does (`XIVHelper/HotbarButton/`, ported under its BSD 3-Clause
 licence, icons included; see THIRD-PARTY-NOTICES.md). The state comes from RSR's `AutorotationActive` IPC
 call; its `DataCenter` statics, read by reflection, are only the fallback while that call does not answer.
@@ -127,12 +127,17 @@ button's "on" sets RSR to Henched over its IPC instead of `/rotation manual`: He
 where BOCCHI picks the targets and RSR's auto-off after combat does not apply, so a press there matches what BOCCHI
 would have done. "Off" is `/rotation off` as before.
 
-In Frontline the button's "on" depends on the job (the player's decision, 2026-12-04; until then it was Auto on every
-job). On a job that fights from range it is Auto instead of Manual, because there RSR is meant to pick the targets. A
+In Frontline the button's "on" is Auto instead of Manual, because there RSR is meant to pick the targets. A
 press sends `/rotation auto LowHP`: Auto on RSR's Low HP target type, the enemy with the least HP in reach. The type is
 named in the command because RSR would otherwise use whichever type its info-bar click last set (the last of its
-list); if the type is not on RSR's list, RSR says so in chat and does not start. On a tank, a melee job or Red Mage
-it is Manual, as everywhere else. The reason is in RSR's code (7.5.8.15, read 2026-12-04): on Auto every action picks
+list); if the type is not on RSR's list, RSR says so in chat and does not start.
+
+A switch makes that depend on the job: "In Frontline, pick my own targets on tanks, melee and Red Mage", on the window's
+"Rotation button" page in the card "Frontline". It is off by default and kept as `FrontlineByJob` in `settings.json`,
+so it holds for every character and both game windows follow it. The player's decisions, both of 2026-12-04: the
+split by job that afternoon, and that evening a switch for it, with Auto on every job as the default. The card's
+second row says what a press would start in Frontline on the job in hand. With the switch on, a tank, a melee job or
+Red Mage gets Manual there, as everywhere else. The reason is in RSR's code (7.5.8.15, read 2026-12-04): on Auto every action picks
 its own target among the enemies within that action's reach, and RSR moves the player's target to it before each
 action. At 25 yalms that is a choice; in melee it is whoever stands next to the player, and the player's own dash or
 limit break goes to whoever was picked last. On Manual RSR attacks the player's target only and never changes it,
@@ -140,14 +145,17 @@ while attacks around the player, heals and buffs still go out. Red Mage is range
 a melee combo behind a dash RSR does not press, and that dash goes to the player's target, so it is counted with
 melee. The role is the game's own (`ClassJob`: 3 for ranged, physical and magical, 4 for healers) and is read with
 the zone at every press, so a change of job at the landing is followed by the next press; a job that cannot be read
-gets Manual. What Manual costs: once the target dies, guards or leaves reach, RSR does nothing until the player has
+gets Manual while the switch is on. What Manual costs: once the target dies, guards or leaves reach, RSR does nothing until the player has
 another. A press while RSR runs sends
 `/rotation off`. Frontline is recognised by the zone's `TerritoryIntendedUse` (18 for all six Frontline zones, five maps
 of which the Borderland Ruins has two, and for no other zone; read from the game's tables on 2026-11-27) and the zone is read at every press, so the button is
 back on Manual anywhere else; Crystalline Conflict, Rival Wings and the Wolves' Den stay on Manual. Every press is
-written to the diagnostic log with the command, the state, the job with its role and the zone. The split by job is
+written to the diagnostic log with the command, the state, the switch, the job with its role and the zone. The split by job is
 tested for every job (`RsrStateTests.cs`), was read by an independent reviewer, who found no fault in the rule, and had
-not run in the game when this was written.
+not run in the game when this was written. The switch is tested from the press's side (off when never set, set to off
+or unreadable; a flip and the other window's change followed by the next press; five deliberate breaks of the code
+each failed a test) and was read by an independent reviewer too: no fault in the logic, Red Mage missing from the
+switch's wording, since put in. It had not run in the game when this was written either.
 
 It is a Dalamud plugin that depends on nothing but Dalamud, so it still exists when IINACT or
 Browsingway failed to load. It talks to both over Dalamud's plugin-to-plugin channel (`IINACT.Healthy`,

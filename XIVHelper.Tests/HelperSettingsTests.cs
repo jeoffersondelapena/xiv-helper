@@ -320,12 +320,12 @@ public sealed class HelperSettingsTests : IDisposable
         store.Follow(start.AddHours(1));
         store.Follow(start.AddHours(2));
         Assert.Equal(new[] { "settings: moved", "settings: moved", "settings: off" }, said.Skip(1));
-        Assert.StartsWith("settings: pages button, ranks, sealrock, setup, legs, settings; ranks in the bar on, Letters (at load)", said[0]);
+        Assert.StartsWith("settings: pages button, ranks, sealrock, setup, legs, settings; ranks in the bar on, Letters; Frontline targets by job off (at load)", said[0]);
         // another writer is read before the next change, and said
         File.WriteAllText(FilePath, SettingsFile.ToJson(new HelperSettings { Pages = new List<string> { "settings" } }));
         Stamp();
         store.Change(current => current with { RanksBar = BarStyle.Colours }, "style");
-        Assert.Equal("settings: pages settings, button, ranks, sealrock, setup, legs; ranks in the bar on, Letters (before a change)", said[^2]);
+        Assert.Equal("settings: pages settings, button, ranks, sealrock, setup, legs; ranks in the bar on, Letters; Frontline targets by job off (before a change)", said[^2]);
         Assert.Equal("settings: style", said[^1]);
         Assert.Equal(new[] { "settings", "button", "ranks", "sealrock", "setup", "legs" }, store.PageOrder);
         Assert.Equal(BarStyle.Colours, new SettingsStore(FilePath).Current.RanksBar);
@@ -549,6 +549,57 @@ public sealed class HelperSettingsTests : IDisposable
         Assert.Null(bareError);
         Assert.Empty(bare!.Pages);
         Assert.True(bare.RanksInBar);
+    }
+
+    [Fact]
+    public void The_frontline_switch_is_off_until_it_is_set_and_is_kept_with_the_rest()
+    {
+        Assert.False(new HelperSettings().FrontlineByJob);
+        // a file an earlier build wrote
+        var (old, error) = SettingsFile.FromJson("{ \"Version\": 1, \"Pages\": [\"legs\"], \"RanksInBar\": false, \"RanksBar\": \"Colours\" }");
+        Assert.Null(error);
+        Assert.False(old!.FrontlineByJob);
+        var store = new SettingsStore(FilePath);
+        Assert.False(store.Current.FrontlineByJob);
+        store.Change(current => current with { RanksInBar = false, RanksBar = BarStyle.Colours }, "ranks");
+        store.Change(current => current with { FrontlineByJob = true }, "on");
+        var fresh = new SettingsStore(FilePath);
+        Assert.Equal((true, false, BarStyle.Colours), (fresh.Current.FrontlineByJob, fresh.Current.RanksInBar, fresh.Current.RanksBar));
+        fresh.Change(current => current with { FrontlineByJob = false }, "off");
+        Assert.False(new SettingsStore(FilePath).Current.FrontlineByJob);
+        Assert.Equal((false, BarStyle.Colours), (new SettingsStore(FilePath).Current.RanksInBar, new SettingsStore(FilePath).Current.RanksBar));
+    }
+
+    [Fact]
+    public void A_press_goes_by_the_switch_the_settings_hold_also_after_the_other_window_changed_it()
+    {
+        var store = new SettingsStore(FilePath);
+        // as the plugin ties the two together; a Paladin in Frontline
+        HotbarButton.RsrState.ByJob = () => store.Current.FrontlineByJob;
+        HotbarButton.RsrState.ZoneUse = () => HotbarButton.RsrState.FrontlineUse;
+        HotbarButton.RsrState.Job = () => (19u, (byte)1);
+        try
+        {
+            Assert.Equal("/rotation auto LowHP", HotbarButton.RsrState.PressNow(running: false).Command);
+            store.Change(current => current with { FrontlineByJob = true }, "on");
+            Assert.Equal("/rotation manual", HotbarButton.RsrState.PressNow(running: false).Command);
+            // the other game window switches it off again
+            var other = new SettingsStore(FilePath);
+            other.Change(current => current with { FrontlineByJob = false }, "off");
+            Stamp();
+            store.Follow(start.AddHours(1));
+            Assert.Equal("/rotation auto LowHP", HotbarButton.RsrState.PressNow(running: false).Command);
+            // a file that cannot be read is the default: off
+            Write("no json");
+            store.Follow(start.AddHours(2));
+            Assert.NotNull(store.Error);
+            Assert.False(store.Current.FrontlineByJob);
+            Assert.Equal("/rotation auto LowHP", HotbarButton.RsrState.PressNow(running: false).Command);
+        }
+        finally
+        {
+            (HotbarButton.RsrState.ByJob, HotbarButton.RsrState.ZoneUse, HotbarButton.RsrState.Job) = (null, null, null);
+        }
     }
 
     [Fact]

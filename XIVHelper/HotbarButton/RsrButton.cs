@@ -111,9 +111,9 @@ public sealed unsafe class RsrButton : IDisposable
             log.Warning("RSR button pressed, but Rotation Solver Reborn is not loaded");
             return;
         }
-        var (command, frontline, job) = RsrState.PressNow(running.Value);
+        var (command, frontline, byJob, job) = RsrState.PressNow(running.Value);
         trace?.Invoke($"RSR button: {command ?? "Henched"} (action {actionId}, running {running.Value}, frontline {frontline}, "
-                      + $"job {(job is { } now ? $"{now.Job} of role {now.Role}" : "not read")}, territory {client.TerritoryType})");
+                      + $"targets by job {(byJob ? "on" : "off")}, job {(job is { } now ? $"{now.Job} of role {now.Role}" : "not read")}, territory {client.TerritoryType})");
         if (command is null)
             RsrState.ArmHenched!();
         else

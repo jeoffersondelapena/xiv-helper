@@ -13,6 +13,9 @@ public sealed record HelperSettings
     public bool RanksInBar { get; init; } = true;
     [JsonConverter(typeof(JsonStringEnumConverter<BarStyle>))]
     public BarStyle RanksBar { get; init; } = BarStyle.Letters;
+    /// <summary>On, the RSR button leaves the targets to the player in Frontline on tanks, melee and Red Mage; off, as by
+    /// default, RSR picks them there on every job.</summary>
+    public bool FrontlineByJob { get; init; }
 }
 
 public sealed record PageInfo(string Id, string Label, string Section);
@@ -325,7 +328,8 @@ public sealed class SettingsStore
         }
         // a file that stays unreadable is read every few seconds and said once
         if (Error is null)
-            diag?.Invoke($"settings: pages {string.Join(", ", PageOrder)}; ranks in the bar {(Current.RanksInBar ? "on" : "off")}, {Current.RanksBar} ({why})");
+            diag?.Invoke($"settings: pages {string.Join(", ", PageOrder)}; ranks in the bar {(Current.RanksInBar ? "on" : "off")}, {Current.RanksBar}; "
+                         + $"Frontline targets by job {(Current.FrontlineByJob ? "on" : "off")} ({why})");
         else if (Error != saidError) diag?.Invoke($"settings: {Error} ({why})");
         saidError = Error;
     }

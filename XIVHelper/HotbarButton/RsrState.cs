@@ -63,10 +63,39 @@ internal static class RsrState
         }
     }
 
-    /// <summary>Whether RSR picks the targets in Frontline: for a job that fights from range. Red Mage's combo is melee and
-    /// its dash goes to the player's target, so it keeps the player's own, as tanks and melee do.</summary>
-    public static bool PicksTargets((uint Job, byte Role)? job)
+    /// <summary>The player's switch for Frontline: on, the targets go by the job; off, RSR picks them on every job. Set by
+    /// the plugin, null in tests.</summary>
+    public static Func<bool>? ByJob { get; set; }
+
+    /// <summary>Read at every press; off, as it is by default, when it cannot be read.</summary>
+    public static bool ByJobNow
+    {
+        get
+        {
+            try { return ByJob?.Invoke() == true; }
+            catch (Exception) { return false; }   // read inside the hooked UseAction, as the zone is
+        }
+    }
+
+    /// <summary>A job that fights from range. Red Mage's combo is melee and its dash goes to the player's target, so it
+    /// counts with tanks and melee.</summary>
+    public static bool FromRange((uint Job, byte Role)? job)
         => job is { } now && now.Role is RangedRole or HealerRole && now.Job != RedMage;
+
+    /// <summary>Whether RSR picks the targets in Frontline: on every job, or with the switch on, only on one that fights
+    /// from range.</summary>
+    public static bool PicksTargets(bool byJob, (uint Job, byte Role)? job) => !byJob || FromRange(job);
+
+    public const string ByJobLabel = "In Frontline, pick my own targets on tanks, melee and Red Mage";
+
+    /// <summary>What the switch does as it stands, for the window.</summary>
+    public static string ByJobLine(bool byJob) => byJob
+        ? "On: in Frontline the button starts Auto only on healers and on ranged jobs other than Red Mage. On tanks, melee and Red Mage it starts Manual, and you pick the targets."
+        : "Off: in Frontline the button starts Auto on every job, and RSR picks the targets, lowest HP first.";
+
+    /// <summary>What a press starts in Frontline on the job in hand, for the window.</summary>
+    public static string FrontlineStart(bool byJob, (uint Job, byte Role)? job)
+        => PicksTargets(byJob, job) ? "Auto: RSR picks the targets, lowest HP first" : "Manual: you pick the targets";
 
     /// <summary>Low HP is named in the command; RSR would otherwise use the type its info-bar click last set.</summary>
     public static string StartCommand(bool frontline, bool picksTargets) => frontline && picksTargets ? "/rotation auto LowHP" : "/rotation manual";
@@ -77,11 +106,11 @@ internal static class RsrState
     public static string? PressCommand(bool running, bool frontline, bool picksTargets)
         => WantsHenched(turningOn: !running) ? null : CommandFor(running, frontline, picksTargets);
 
-    /// <summary>The press as the button makes it, with the zone and the job it went by.</summary>
-    public static (string? Command, bool Frontline, (uint Job, byte Role)? Job) PressNow(bool running)
+    /// <summary>The press as the button makes it, with the zone, the switch and the job it went by.</summary>
+    public static (string? Command, bool Frontline, bool ByJob, (uint Job, byte Role)? Job) PressNow(bool running)
     {
-        var (frontline, job) = (InFrontline, JobNow);
-        return (PressCommand(running, frontline, PicksTargets(job)), frontline, job);
+        var (frontline, byJob, job) = (InFrontline, ByJobNow, JobNow);
+        return (PressCommand(running, frontline, PicksTargets(byJob, job)), frontline, byJob, job);
     }
 
     private static bool? Read(ref PropertyInfo? property, string name)

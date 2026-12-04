@@ -127,6 +127,7 @@ public sealed class Plugin : IDalamudPlugin
             AttentionFile.Set(AttentionPath, "Setup", $"the setup indicator could not be set up on {Moment.Kept(DateTime.Now)} ({ex.GetType().Name}: {ex.Message}); changed mods or Customize+ edits are not shown in the info bar");
         }
         settings = new SettingsStore(Path.Combine(pluginInterface.ConfigDirectory.FullName, SettingsFile.FileName), diag is null ? null : diag.Write);
+        RsrState.ByJob = () => settings.Current.FrontlineByJob;
         try
         {
             ranks = new RanksWatcher(pluginInterface, dtrBar, clientState, data, settings, diag is null ? null : diag.Write);
@@ -215,7 +216,7 @@ public sealed class Plugin : IDalamudPlugin
         catch (Exception ex) { log.Error(ex, "the job rankings did not unload cleanly"); }
         try { rsrButton?.Dispose(); }
         catch (Exception ex) { log.Error(ex, "the RSR button did not unload cleanly"); }
-        (RsrState.ZoneUse, RsrState.Job, RsrState.BocchiRun, RsrState.ArmHenched) = (null, null, null, null);
+        (RsrState.ZoneUse, RsrState.Job, RsrState.ByJob, RsrState.BocchiRun, RsrState.ArmHenched) = (null, null, null, null, null);
         frameWatch?.Dispose();
         diag?.Write(DiagLog.UnloadingLine(GameClosing()));
         diag?.Dispose();

@@ -341,12 +341,27 @@ internal sealed class HelperWindow : IDisposable
 
         private void DrawButton()
         {
-            using var card = M3Card.Begin("##rsr", "Rotation Solver Reborn", FontAwesomeIcon.Crosshairs);
-            if (rsrButton is null)
+            using (M3Card.Begin("##rsr", "Rotation Solver Reborn", FontAwesomeIcon.Crosshairs))
             {
-                Note("##buttonMissing", "The button could not be set up in this session; see the Dalamud log.", M3Severity.Error, FontAwesomeIcon.ExclamationTriangle);
-                return;
+                if (rsrButton is null)
+                {
+                    Note("##buttonMissing", "The button could not be set up in this session; see the Dalamud log.", M3Severity.Error, FontAwesomeIcon.ExclamationTriangle);
+                    return;
+                }
+                DrawState(rsrButton);
             }
+            using (M3Card.Begin("##rsrFrontline", "Frontline", FontAwesomeIcon.Flag))
+            {
+                var byJob = settings.Current.FrontlineByJob;
+                if (M3Widgets.RowSwitch(RsrState.ByJobLabel, ref byJob, RsrState.ByJobLine(byJob)))
+                    settings.Change(current => current with { FrontlineByJob = byJob }, $"Frontline targets by job {(byJob ? "on" : "off")}");
+                M3Widgets.RowValue("A press in Frontline, on this job", RsrState.FrontlineStart(settings.Current.FrontlineByJob, RsrState.JobNow),
+                    "Outside Frontline the button starts Manual, or Henched during a BOCCHI run.");
+            }
+        }
+
+        private static void DrawState(RsrButton rsrButton)
+        {
             var scheme = M3.Scheme;
             var (state, colour) = rsrButton.Running switch
             {

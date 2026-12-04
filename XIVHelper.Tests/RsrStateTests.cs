@@ -52,15 +52,19 @@ public class RsrStateTests
     [InlineData(5u, 3, true)]     // Archer
     [InlineData(8u, 0, false)]    // Carpenter
     [InlineData(0u, 0, false)]    // no character
-    public void In_frontline_a_press_leaves_the_targets_to_rsr_on_ranged_jobs_and_to_the_player_on_the_rest(uint job, int role, bool ranged)
+    public void With_the_switch_on_a_frontline_press_leaves_the_targets_to_rsr_on_ranged_jobs_and_to_the_player_on_the_rest(uint job, int role, bool ranged)
     {
         RsrState.Job = () => (job, (byte)role);
+        RsrState.ByJob = () => true;
         try
         {
-            Assert.Equal(ranged, RsrState.PicksTargets(RsrState.JobNow));
+            Assert.Equal(ranged, RsrState.FromRange(RsrState.JobNow));
+            Assert.Equal(ranged, RsrState.PicksTargets(byJob: true, RsrState.JobNow));
             RsrState.ZoneUse = () => RsrState.FrontlineUse;
             Assert.Equal(ranged ? "/rotation auto LowHP" : "/rotation manual", RsrState.PressNow(running: false).Command);
             Assert.Equal("/rotation off", RsrState.PressNow(running: true).Command);
+            // the window says what the press will start
+            Assert.Equal(ranged ? "Auto: RSR picks the targets, lowest HP first" : "Manual: you pick the targets", RsrState.FrontlineStart(byJob: true, RsrState.JobNow));
             // anywhere else the job changes nothing
             RsrState.ZoneUse = () => 1;
             Assert.Equal("/rotation manual", RsrState.PressNow(running: false).Command);
@@ -70,13 +74,83 @@ public class RsrStateTests
         {
             RsrState.ZoneUse = null;
             RsrState.Job = null;
+            RsrState.ByJob = null;
+        }
+    }
+
+    [Theory]
+    [InlineData(19u, 1)]   // Paladin
+    [InlineData(22u, 2)]   // Dragoon
+    [InlineData(35u, 3)]   // Red Mage
+    [InlineData(31u, 3)]   // Machinist
+    [InlineData(24u, 4)]   // White Mage
+    [InlineData(0u, 0)]    // no character
+    public void With_the_switch_off_as_it_is_by_default_a_frontline_press_starts_auto_on_every_job(uint job, int role)
+    {
+        RsrState.Job = () => (job, (byte)role);
+        try
+        {
+            // never set, set to off, or unreadable: all read as off
+            foreach (var byJob in new Func<bool>?[] { null, () => false, () => throw new InvalidOperationException("no settings") })
+            {
+                RsrState.ByJob = byJob;
+                Assert.False(RsrState.ByJobNow);
+                RsrState.ZoneUse = () => RsrState.FrontlineUse;
+                var press = RsrState.PressNow(running: false);
+                Assert.Equal(("/rotation auto LowHP", true, false), (press.Command, press.Frontline, press.ByJob));
+                Assert.Equal("/rotation off", RsrState.PressNow(running: true).Command);
+                RsrState.ZoneUse = () => 1;
+                Assert.Equal("/rotation manual", RsrState.PressNow(running: false).Command);
+            }
+            Assert.True(RsrState.PicksTargets(byJob: false, RsrState.JobNow));
+            Assert.Equal("Auto: RSR picks the targets, lowest HP first", RsrState.FrontlineStart(byJob: false, RsrState.JobNow));
+        }
+        finally
+        {
+            RsrState.ZoneUse = null;
+            RsrState.Job = null;
+            RsrState.ByJob = null;
         }
     }
 
     [Fact]
-    public void A_job_that_cannot_be_read_keeps_the_targets_with_the_player()
+    public void A_flip_of_the_switch_between_two_presses_is_followed()
+    {
+        var byJob = false;
+        RsrState.ZoneUse = () => RsrState.FrontlineUse;
+        RsrState.Job = () => (19u, (byte)1);
+        RsrState.ByJob = () => byJob;
+        try
+        {
+            Assert.Equal("/rotation auto LowHP", RsrState.PressNow(running: false).Command);
+            byJob = true;
+            var press = RsrState.PressNow(running: false);
+            Assert.Equal(("/rotation manual", true), (press.Command, press.ByJob));
+            byJob = false;
+            Assert.Equal("/rotation auto LowHP", RsrState.PressNow(running: false).Command);
+        }
+        finally
+        {
+            RsrState.ZoneUse = null;
+            RsrState.Job = null;
+            RsrState.ByJob = null;
+        }
+    }
+
+    [Fact]
+    public void The_switch_says_in_the_window_what_it_does_as_it_stands()
+    {
+        Assert.StartsWith("Off: in Frontline the button starts Auto on every job", RsrState.ByJobLine(false));
+        Assert.StartsWith("On: in Frontline the button starts Auto only on healers and on ranged jobs other than Red Mage.", RsrState.ByJobLine(true));
+        Assert.Contains("On tanks, melee and Red Mage it starts Manual", RsrState.ByJobLine(true));
+        Assert.Equal("In Frontline, pick my own targets on tanks, melee and Red Mage", RsrState.ByJobLabel);
+    }
+
+    [Fact]
+    public void With_the_switch_on_a_job_that_cannot_be_read_keeps_the_targets_with_the_player()
     {
         RsrState.ZoneUse = () => RsrState.FrontlineUse;
+        RsrState.ByJob = () => true;
         try
         {
             RsrState.Job = null;
@@ -91,15 +165,17 @@ public class RsrStateTests
         {
             RsrState.ZoneUse = null;
             RsrState.Job = null;
+            RsrState.ByJob = null;
         }
     }
 
     [Fact]
-    public void A_change_of_job_between_two_presses_is_followed()
+    public void With_the_switch_on_a_change_of_job_between_two_presses_is_followed()
     {
         var job = (Job: 31u, Role: (byte)3);
         RsrState.ZoneUse = () => RsrState.FrontlineUse;
         RsrState.Job = () => job;
+        RsrState.ByJob = () => true;
         try
         {
             Assert.Equal("/rotation auto LowHP", RsrState.PressNow(running: false).Command);
@@ -114,6 +190,7 @@ public class RsrStateTests
         {
             RsrState.ZoneUse = null;
             RsrState.Job = null;
+            RsrState.ByJob = null;
         }
     }
 
