@@ -112,7 +112,7 @@ internal sealed class SetupWatcher : IDisposable
     private string? template;
     private string? profileName;
     private bool showName = true;
-    private string shownText = "";
+    private readonly SetupWatch.BarShown shownBar = new();
     private string shownTooltip = "";
     private string? lastTrace;
     private string? lastError;
@@ -1009,16 +1009,16 @@ internal sealed class SetupWatcher : IDisposable
         if (newVerdict == SetupVerdict.Hidden)
         {
             if (entry.Shown) entry.Shown = false;
-            shownText = shownTooltip = "";
+            shownBar.Clear();
+            shownTooltip = "";
         }
         else
         {
-            var (text, colour) = SetupWatch.Bar(newVerdict, showName ? template : null);
             var tooltip = SetupWatch.Tooltip(newVerdict, newLines, saved?.SavedAt ?? default, template);
-            if (text != shownText)
+            if (shownBar.Due(newVerdict, showName ? template : null) is { } bar)
             {
-                entry.Text = colour == 0 ? (SeString)text : new SeStringBuilder().AddUiForeground(text, colour).Build();
-                shownText = text;
+                entry.Text = bar.Colour == 0 ? (SeString)bar.Text : new SeStringBuilder().AddUiForeground(bar.Text, bar.Colour).Build();
+                shownBar.Wrote(bar);
             }
             if (tooltip != shownTooltip)
             {

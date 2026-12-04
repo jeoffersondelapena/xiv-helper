@@ -431,6 +431,75 @@ public class SetupWatchTests
         Assert.Empty(lines);
     }
 
+    // what a look writes to the entry, as the watcher does it: null when nothing is written
+    private static (string Text, ushort Colour)? Look(SetupWatch.BarShown shown, SetupVerdict verdict, string? name)
+    {
+        var due = shown.Due(verdict, name);
+        if (due is { } bar) shown.Wrote(bar);
+        return due;
+    }
+
+    [Fact]
+    public void The_entry_is_written_again_when_only_its_colour_changes()
+    {
+        var shown = new SetupWatch.BarShown();
+        Assert.Equal(("Tall", SetupWatch.ChangedColour), Look(shown, SetupVerdict.Changed, "Tall"));
+        Assert.Null(Look(shown, SetupVerdict.Changed, "Tall"));
+        // a save makes the same name fine again: the orange has to go
+        Assert.Equal(("Tall", (ushort)0), Look(shown, SetupVerdict.Ok, "Tall"));
+        Assert.Null(Look(shown, SetupVerdict.Ok, "Tall"));
+        Assert.Equal(("Tall", SetupWatch.ChangedColour), Look(shown, SetupVerdict.Changed, "Tall"));
+        shown.Clear();
+        Assert.Equal(("Tall", SetupWatch.ChangedColour), Look(shown, SetupVerdict.Changed, "Tall"));
+    }
+
+    [Fact]
+    public void The_entry_follows_the_name_switch_and_a_write_that_failed_stays_due()
+    {
+        var shown = new SetupWatch.BarShown();
+        Assert.Equal(("Setup OK", (ushort)0), Look(shown, SetupVerdict.Ok, null));
+        Assert.Equal(("Tall", (ushort)0), Look(shown, SetupVerdict.Ok, "Tall"));
+        Assert.Equal(("Setup OK", (ushort)0), Look(shown, SetupVerdict.Ok, null));
+        // asked for and never written
+        Assert.Equal(("Tall", SetupWatch.ChangedColour), shown.Due(SetupVerdict.Changed, "Tall"));
+        Assert.Equal(("Tall", SetupWatch.ChangedColour), shown.Due(SetupVerdict.Changed, "Tall"));
+        Assert.Equal(("Tall", SetupWatch.ChangedColour), Look(shown, SetupVerdict.Changed, "Tall"));
+        Assert.Null(shown.Due(SetupVerdict.Changed, "Tall"));
+    }
+
+    [Fact]
+    public void The_entry_always_holds_what_the_verdict_and_the_name_give()
+    {
+        var verdicts = new[] { SetupVerdict.Ok, SetupVerdict.Changed, SetupVerdict.Unknown, SetupVerdict.Checking };
+        var names = new[] { null, "Tall", "Other body", "  " };
+        var random = new Random(7);
+        var shown = new SetupWatch.BarShown();
+        (string Text, ushort Colour)? entry = null;
+        var (writes, looks) = (0, 0);
+        for (var step = 0; step < 2000; step++)
+        {
+            // the entry was hidden in between
+            if (random.Next(20) == 0)
+            {
+                shown.Clear();
+                entry = null;
+            }
+            var (verdict, name) = (verdicts[random.Next(verdicts.Length)], names[random.Next(names.Length)]);
+            var before = entry;
+            if (Look(shown, verdict, name) is { } written)
+            {
+                // never a write of what is there already
+                Assert.NotEqual(before, written);
+                entry = written;
+                writes++;
+            }
+            looks++;
+            Assert.Equal(SetupWatch.Bar(verdict, name), entry);
+            Assert.Null(Look(shown, verdict, name));
+        }
+        Assert.InRange(writes, 1, looks - 1);
+    }
+
     [Fact]
     public void The_bar_can_name_the_template_in_use_and_cuts_a_long_name()
     {

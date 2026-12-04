@@ -352,7 +352,10 @@ server info bar whether the live state still matches it:
 With "Name the template in the info bar" ticked in the window (on by default, kept in `setup-name.txt`, which every
 game window follows) the entry is the name of the Customize+ template in use, cut to 28 characters, in place of the
 words: in the bar's own colour for `Setup OK` and in orange for `Setup changed`. Until 2026-12-03 the words came
-first (`Setup OK: <name>`); the colour already told the two apart, so they went at the user's request. The words stay
+first (`Setup OK: <name>`); the colour already told the two apart, so they went at the user's request. The entry is
+written again whenever its text or its colour changes (`SetupWatch.BarShown`): until 2026-12-04 only a change of text
+counted, so a name stayed orange after a save and would have stayed plain after a change that left the name alone.
+The words stay
 where there is no name to show: with the switch off, with no template in use, and for `Setup ?` and `Setup ...`,
 which never carry a name. It is the template (or templates, joined by "+") of the profile in use right now, so in
 orange it can be another one than the saved setup's; with Customize+ switched off or its hooks failed there

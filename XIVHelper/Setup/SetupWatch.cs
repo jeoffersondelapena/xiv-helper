@@ -416,6 +416,25 @@ public static class SetupWatch
         return name[..cut].TrimEnd() + "...";
     }
 
+    /// <summary>What the info bar entry was last given, so that it is written again only when its text or its colour
+    /// changes: with a template named, the colour is all that tells the verdicts apart.</summary>
+    public sealed class BarShown
+    {
+        private (string Text, ushort Colour)? shown;
+
+        public void Clear() => shown = null;
+
+        /// <summary>The text and colour to write, or null while the entry holds them already.</summary>
+        public (string Text, ushort Colour)? Due(SetupVerdict verdict, string? template)
+        {
+            var now = Bar(verdict, template);
+            return shown == now ? null : now;
+        }
+
+        // told only after the write went through, so a write that failed stays due
+        public void Wrote((string Text, ushort Colour) bar) => shown = bar;
+    }
+
     /// <summary>Why an answer to a Save or Forget question must not be acted on, or null when it may: the question
     /// belongs to the character and the moment it was asked for.</summary>
     public static string? Refusal(ulong askedFor, ulong current, DateTime askedAt, DateTime now)
