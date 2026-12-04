@@ -8,15 +8,113 @@ public class RsrStateTests
     [Fact]
     public void The_button_flips_between_off_and_manual()
     {
-        Assert.Equal("/rotation off", RsrState.CommandFor(running: true));
-        Assert.Equal("/rotation manual", RsrState.CommandFor(running: false));
+        Assert.Equal("/rotation off", RsrState.CommandFor(running: true, frontline: false, picksTargets: false));
+        Assert.Equal("/rotation manual", RsrState.CommandFor(running: false, frontline: false, picksTargets: false));
+        // out of Frontline a ranged job is on Manual as every other
+        Assert.Equal("/rotation manual", RsrState.CommandFor(running: false, frontline: false, picksTargets: true));
     }
 
     [Fact]
-    public void The_frontline_command_pair_is_auto_on_low_hp_and_off()
+    public void The_frontline_command_pair_of_a_ranged_job_is_auto_on_low_hp_and_off()
     {
-        Assert.Equal("/rotation auto LowHP", RsrState.CommandFor(running: false, frontline: true));
-        Assert.Equal("/rotation off", RsrState.CommandFor(running: true, frontline: true));
+        Assert.Equal("/rotation auto LowHP", RsrState.CommandFor(running: false, frontline: true, picksTargets: true));
+        Assert.Equal("/rotation off", RsrState.CommandFor(running: true, frontline: true, picksTargets: true));
+        Assert.Equal("/rotation manual", RsrState.CommandFor(running: false, frontline: true, picksTargets: false));
+        Assert.Equal("/rotation off", RsrState.CommandFor(running: true, frontline: true, picksTargets: false));
+    }
+
+    // the jobs that can enter Frontline with their roles in the game's ClassJob table (2026-12-04): tank 1, melee 2,
+    // ranged 3, healer 4; then two limited jobs and a base class, which cannot enter and only follow their role
+    [Theory]
+    [InlineData(19u, 1, false)]   // Paladin
+    [InlineData(21u, 1, false)]   // Warrior
+    [InlineData(32u, 1, false)]   // Dark Knight
+    [InlineData(37u, 1, false)]   // Gunbreaker
+    [InlineData(20u, 2, false)]   // Monk
+    [InlineData(22u, 2, false)]   // Dragoon
+    [InlineData(30u, 2, false)]   // Ninja
+    [InlineData(34u, 2, false)]   // Samurai
+    [InlineData(39u, 2, false)]   // Reaper
+    [InlineData(41u, 2, false)]   // Viper
+    [InlineData(23u, 3, true)]    // Bard
+    [InlineData(31u, 3, true)]    // Machinist
+    [InlineData(38u, 3, true)]    // Dancer
+    [InlineData(25u, 3, true)]    // Black Mage
+    [InlineData(27u, 3, true)]    // Summoner
+    [InlineData(42u, 3, true)]    // Pictomancer
+    [InlineData(35u, 3, false)]   // Red Mage: ranged by its role, melee by its combo and its dash
+    [InlineData(24u, 4, true)]    // White Mage
+    [InlineData(28u, 4, true)]    // Scholar
+    [InlineData(33u, 4, true)]    // Astrologian
+    [InlineData(40u, 4, true)]    // Sage
+    [InlineData(36u, 3, true)]    // Blue Mage
+    [InlineData(43u, 2, false)]   // Beastmaster
+    [InlineData(5u, 3, true)]     // Archer
+    [InlineData(8u, 0, false)]    // Carpenter
+    [InlineData(0u, 0, false)]    // no character
+    public void In_frontline_a_press_leaves_the_targets_to_rsr_on_ranged_jobs_and_to_the_player_on_the_rest(uint job, int role, bool ranged)
+    {
+        RsrState.Job = () => (job, (byte)role);
+        try
+        {
+            Assert.Equal(ranged, RsrState.PicksTargets(RsrState.JobNow));
+            RsrState.ZoneUse = () => RsrState.FrontlineUse;
+            Assert.Equal(ranged ? "/rotation auto LowHP" : "/rotation manual", RsrState.PressNow(running: false).Command);
+            Assert.Equal("/rotation off", RsrState.PressNow(running: true).Command);
+            // anywhere else the job changes nothing
+            RsrState.ZoneUse = () => 1;
+            Assert.Equal("/rotation manual", RsrState.PressNow(running: false).Command);
+            Assert.Equal("/rotation off", RsrState.PressNow(running: true).Command);
+        }
+        finally
+        {
+            RsrState.ZoneUse = null;
+            RsrState.Job = null;
+        }
+    }
+
+    [Fact]
+    public void A_job_that_cannot_be_read_keeps_the_targets_with_the_player()
+    {
+        RsrState.ZoneUse = () => RsrState.FrontlineUse;
+        try
+        {
+            RsrState.Job = null;
+            Assert.Null(RsrState.JobNow);
+            Assert.Equal("/rotation manual", RsrState.PressNow(running: false).Command);
+            RsrState.Job = () => throw new InvalidOperationException("no player");
+            Assert.Null(RsrState.JobNow);
+            Assert.Equal("/rotation manual", RsrState.PressNow(running: false).Command);
+            Assert.Equal("/rotation off", RsrState.PressNow(running: true).Command);
+        }
+        finally
+        {
+            RsrState.ZoneUse = null;
+            RsrState.Job = null;
+        }
+    }
+
+    [Fact]
+    public void A_change_of_job_between_two_presses_is_followed()
+    {
+        var job = (Job: 31u, Role: (byte)3);
+        RsrState.ZoneUse = () => RsrState.FrontlineUse;
+        RsrState.Job = () => job;
+        try
+        {
+            Assert.Equal("/rotation auto LowHP", RsrState.PressNow(running: false).Command);
+            // the log line gets the zone and the job the command went by
+            Assert.Equal((true, (31u, (byte)3)), (RsrState.PressNow(running: false).Frontline, RsrState.PressNow(running: false).Job!.Value));
+            job = (19u, 1);
+            Assert.Equal("/rotation manual", RsrState.PressNow(running: false).Command);
+            job = (24u, 4);
+            Assert.Equal("/rotation auto LowHP", RsrState.PressNow(running: false).Command);
+        }
+        finally
+        {
+            RsrState.ZoneUse = null;
+            RsrState.Job = null;
+        }
     }
 
     [Theory]
@@ -62,7 +160,7 @@ public class RsrStateTests
     [InlineData(true, true, "/rotation off")]
     public void A_press_starts_rsr_when_it_is_off_and_stops_it_when_it_runs(bool running, bool frontline, string command)
     {
-        Assert.Equal(command, RsrState.PressCommand(running, frontline));
+        Assert.Equal(command, RsrState.PressCommand(running, frontline, picksTargets: true));
     }
 
     [Fact]
@@ -72,10 +170,11 @@ public class RsrStateTests
         RsrState.ArmHenched = () => { };
         try
         {
-            Assert.Null(RsrState.PressCommand(running: false, frontline: false));
-            Assert.Null(RsrState.PressCommand(running: false, frontline: true));
-            Assert.Equal("/rotation off", RsrState.PressCommand(running: true, frontline: false));
-            Assert.Equal("/rotation off", RsrState.PressCommand(running: true, frontline: true));
+            Assert.Null(RsrState.PressCommand(running: false, frontline: false, picksTargets: false));
+            Assert.Null(RsrState.PressCommand(running: false, frontline: true, picksTargets: true));
+            Assert.Null(RsrState.PressCommand(running: false, frontline: true, picksTargets: false));
+            Assert.Equal("/rotation off", RsrState.PressCommand(running: true, frontline: false, picksTargets: false));
+            Assert.Equal("/rotation off", RsrState.PressCommand(running: true, frontline: true, picksTargets: true));
         }
         finally
         {

@@ -11,7 +11,7 @@ using FFXIVClientStructs.FFXIV.Component.GUI;
 
 namespace XIVHelper.HotbarButton;
 
-/// <summary>One hotbar action that shows whether Rotation Solver Reborn is running and switches it on and off: Manual, or Auto in Frontline.</summary>
+/// <summary>One hotbar action that shows whether Rotation Solver Reborn is running and switches it on and off: Manual, or Auto in Frontline on a ranged job.</summary>
 public sealed unsafe class RsrButton : IDisposable
 {
     public const uint Toggle = 1_100_001;
@@ -111,9 +111,9 @@ public sealed unsafe class RsrButton : IDisposable
             log.Warning("RSR button pressed, but Rotation Solver Reborn is not loaded");
             return;
         }
-        var frontline = RsrState.InFrontline;
-        var command = RsrState.PressCommand(running.Value, frontline);
-        trace?.Invoke($"RSR button: {command ?? "Henched"} (action {actionId}, running {running.Value}, frontline {frontline}, territory {client.TerritoryType})");
+        var (command, frontline, job) = RsrState.PressNow(running.Value);
+        trace?.Invoke($"RSR button: {command ?? "Henched"} (action {actionId}, running {running.Value}, frontline {frontline}, "
+                      + $"job {(job is { } now ? $"{now.Job} of role {now.Role}" : "not read")}, territory {client.TerritoryType})");
         if (command is null)
             RsrState.ArmHenched!();
         else

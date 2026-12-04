@@ -152,19 +152,21 @@ public static class SealRock
         return new FrontlineSeen(at, territory);
     }
 
-    /// <summary>Why the times are not to be trusted: a match entered that was not the rotation's map. Null without one.</summary>
+    /// <summary>Why the times are not to be trusted: a match entered that was not the schedule's map. Null without one.</summary>
     public static string? Doubt(FrontlineSeen? odd, DateTime utc, TimeZoneInfo zone)
         => odd is null || Agrees(odd)
             ? null
-            : $"The game ran {MapName(odd.Territory)} {Moment.On(Here(odd.At, zone), Here(utc, zone))} where this rotation has {MapAt(odd.At).Name}, "
+            : $"The game ran {MapName(odd.Territory)} {Moment.On(Here(odd.At, zone), Here(utc, zone))} where this schedule has {MapAt(odd.At).Name}, "
               + "so the times here are not to be trusted until the plugin is updated.";
 
-    /// <summary>The last match entered, and under it whether it was the rotation's map.</summary>
+    /// <summary>The schedule's check: the last match held against it, and under it whether its map was the schedule's.</summary>
     public static (string Value, string Under) Entered(FrontlineSeen? seen, DateTime utc, TimeZoneInfo zone)
     {
-        if (seen is null) return ("None yet", "A Frontline match you enter is held against this rotation, unless it is entered around the daily change.");
+        if (seen is null) return ("No match yet", "The map of each Frontline match you enter is compared with this schedule, except one entered around the daily change.");
         return ($"{MapName(seen.Territory)}, {Moment.Said(Here(seen.At, zone), Here(utc, zone))}",
-            Agrees(seen) ? "It was the map this rotation has for that day." : $"This rotation has {MapAt(seen.At).Name} for that day.");
+            Agrees(seen)
+                ? "The last match checked. Its map is the one this schedule has for that day."
+                : $"The last match checked. This schedule has {MapAt(seen.At).Name} for that day.");
     }
 
     /// <summary>"On now" or "In 2 days 5 hours".</summary>

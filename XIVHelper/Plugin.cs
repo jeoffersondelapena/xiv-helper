@@ -81,6 +81,7 @@ public sealed class Plugin : IDalamudPlugin
         GameVersion();
         Func<uint> zoneUse = () => data.GetExcelSheet<Lumina.Excel.Sheets.TerritoryType>().TryGetRow(clientState.TerritoryType, out var zone) ? zone.TerritoryIntendedUse.RowId : 0;
         RsrState.ZoneUse = zoneUse;
+        RsrState.Job = () => (playerState.ClassJob.RowId, playerState.ClassJob.ValueNullable?.Role ?? 0);
         try
         {
             revive = new ReviveWatcher(pluginInterface, clientState, objects, condition, gameGui, chat, log, data, diag is null ? null : diag.Write,
@@ -212,8 +213,9 @@ public sealed class Plugin : IDalamudPlugin
         catch (Exception ex) { log.Error(ex, "the setup watch did not unload cleanly"); }
         try { ranks?.Dispose(); }
         catch (Exception ex) { log.Error(ex, "the job rankings did not unload cleanly"); }
-        rsrButton?.Dispose();
-        RsrState.ZoneUse = null;
+        try { rsrButton?.Dispose(); }
+        catch (Exception ex) { log.Error(ex, "the RSR button did not unload cleanly"); }
+        (RsrState.ZoneUse, RsrState.Job, RsrState.BocchiRun, RsrState.ArmHenched) = (null, null, null, null);
         frameWatch?.Dispose();
         diag?.Write(DiagLog.UnloadingLine(GameClosing()));
         diag?.Dispose();

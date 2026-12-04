@@ -117,7 +117,7 @@ Mac-side watcher reads, and "3 Dec 2026, 00:00" inside a line).
 
 Rotation Solver Reborn runs in Manual mode here and is started and stopped by hand, so the plugin adds one
 action to the game's hotbars: it shows whether RSR is running (two icons) and a press flips it between Off
-and Manual through `/rotation manual` and `/rotation off` (Auto in Frontline, below). The game never shipped such an action, so the
+and Manual through `/rotation manual` and `/rotation off` (Auto in Frontline on a ranged job, below). The game never shipped such an action, so the
 plugin injects a row the way Wrath Combo does (`XIVHelper/HotbarButton/`, ported under its BSD 3-Clause
 licence, icons included; see THIRD-PARTY-NOTICES.md). The state comes from RSR's `AutorotationActive` IPC
 call; its `DataCenter` statics, read by reflection, are only the fallback while that call does not answer.
@@ -127,14 +127,27 @@ button's "on" sets RSR to Henched over its IPC instead of `/rotation manual`: He
 where BOCCHI picks the targets and RSR's auto-off after combat does not apply, so a press there matches what BOCCHI
 would have done. "Off" is `/rotation off` as before.
 
-In Frontline the button's "on" is Auto instead of Manual, because there RSR is meant to pick the targets. A press
-sends `/rotation auto LowHP`: Auto on RSR's Low HP target type, the enemy with the least HP in reach. The type is
+In Frontline the button's "on" depends on the job (the player's decision, 2026-12-04; until then it was Auto on every
+job). On a job that fights from range it is Auto instead of Manual, because there RSR is meant to pick the targets. A
+press sends `/rotation auto LowHP`: Auto on RSR's Low HP target type, the enemy with the least HP in reach. The type is
 named in the command because RSR would otherwise use whichever type its info-bar click last set (the last of its
-list); if the type is not on RSR's list, RSR says so in chat and does not start. A press while RSR runs sends
+list); if the type is not on RSR's list, RSR says so in chat and does not start. On a tank, a melee job or Red Mage
+it is Manual, as everywhere else. The reason is in RSR's code (7.5.8.15, read 2026-12-04): on Auto every action picks
+its own target among the enemies within that action's reach, and RSR moves the player's target to it before each
+action. At 25 yalms that is a choice; in melee it is whoever stands next to the player, and the player's own dash or
+limit break goes to whoever was picked last. On Manual RSR attacks the player's target only and never changes it,
+while attacks around the player, heals and buffs still go out. Red Mage is ranged by its role, but half its damage is
+a melee combo behind a dash RSR does not press, and that dash goes to the player's target, so it is counted with
+melee. The role is the game's own (`ClassJob`: 3 for ranged, physical and magical, 4 for healers) and is read with
+the zone at every press, so a change of job at the landing is followed by the next press; a job that cannot be read
+gets Manual. What Manual costs: once the target dies, guards or leaves reach, RSR does nothing until the player has
+another. A press while RSR runs sends
 `/rotation off`. Frontline is recognised by the zone's `TerritoryIntendedUse` (18 for all six Frontline zones, five maps
 of which the Borderland Ruins has two, and for no other zone; read from the game's tables on 2026-11-27) and the zone is read at every press, so the button is
 back on Manual anywhere else; Crystalline Conflict, Rival Wings and the Wolves' Den stay on Manual. Every press is
-written to the diagnostic log with the command, the state and the zone.
+written to the diagnostic log with the command, the state, the job with its role and the zone. The split by job is
+tested for every job (`RsrStateTests.cs`), was read by an independent reviewer, who found no fault in the rule, and had
+not run in the game when this was written.
 
 It is a Dalamud plugin that depends on nothing but Dalamud, so it still exists when IINACT or
 Browsingway failed to load. It talks to both over Dalamud's plugin-to-plugin channel (`IINACT.Healthy`,
@@ -808,8 +821,9 @@ Glory. The community wiki's formula for the day's map has the same round one day
 on 2026-12-04). A patch can change the tables: read them again after one that touches Frontline.
 
 **The page.** "Frontline" card: "Seal Rock" with "On now" and "Until today at 11:00 PM, 9 hours left." or "In 2 days
-13 hours" and "Starts on Dec 7 at 11:00 PM."; "After that", the start of the Seal Rock day after; "Last match
-entered". "The coming days": today's map and the next eight changes, a whole round. "Field Commander's Coat": "Seal
+13 hours" and "Starts on Dec 7 at 11:00 PM."; "After that", the start of the Seal Rock day after; "Schedule
+check", the last match entered and whether its map was the schedule's (until 2026-12-04 "Last match entered", whose
+line the player could not make sense of). "The coming days": today's map and the next eight changes, a whole round. "Field Commander's Coat": "Seal
 Rock wins" ("37 of 100", "63 to go. Read today at 9:05 PM."), "At your record" (how many more matches the PvP
 profile's share of first places over every Frontline map comes to; only with thirty matches or more on record), and
 "Refresh".
@@ -832,7 +846,7 @@ schedule and kept in `frontline-seen.txt` in the config folder: the last match, 
 have (a time and a zone number, nothing of the character). A match entered between five minutes before a daily
 change and thirty minutes after it is left out: one that began before the change is still entered after it (a
 rejoin, a place in a running match). A match the schedule did not have stays until a build whose schedule has it,
-and while there is one the page opens with "The game ran ... where this rotation has ..., so the times here are not
+and while there is one the page opens with "The game ran ... where this schedule has ..., so the times here are not
 to be trusted until the plugin is updated." Both game windows write the file; each takes what is newer in it when
 its page comes on screen and before it writes.
 
@@ -841,9 +855,11 @@ Every question, answer, press and entered map goes to the diagnostic log (`sealr
 **Checked.** The schedule, the words, the file and the asking are in `SealRock.cs` and `SealRockAsk.cs` (tested: the
 seven logged days, the table's slots over 4,000 days, the turn of the year, zones other than this computer's and
 one with summer time, and the asking through logins, presses, a match, answers that are old or about another
-achievement, and a game that does not answer). 36 deliberate breakages of that code and of the page order's rule, one
-at a time, each failed a test. An independent review read the change before the first commit; from it came the half
+achievement, and a game that does not answer). 43 deliberate breakages of that code, of the page order's rule and of the button's rule by job,
+one at a time, each failed a test. An independent review read the change before the first commit; from it came the half
 hour after the daily change, the hour of the change in zones with summer time, the wait after a login, the second
-question and the wording of three lines. Not run in the game as of 2026-12-04: the page, the question and its answer,
-and the record row. Not known: what the game answers for an achievement that is already done, and whether a question
+question and the wording of three lines. Ran in the game on 2026-12-04 (diagnostic log): the count came with the first look at the page, a tenth of a second
+after the question; two presses on "Refresh" a second apart were each answered, the second question held back until
+five seconds after the first; the PvP profile's record was read. Not seen there yet: a Frontline match held against
+the schedule, and the estimate row, which needs thirty matches on record. Not known: what the game answers for an achievement that is already done, and whether a question
 asked while the Achievements window shows another achievement's progress disturbs that window.

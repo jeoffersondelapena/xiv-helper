@@ -45,14 +45,44 @@ internal static class RsrState
         }
     }
 
-    /// <summary>Low HP is named in the command; RSR would otherwise use the type its info-bar click last set.</summary>
-    public static string StartCommand(bool frontline) => frontline ? "/rotation auto LowHP" : "/rotation manual";
+    /// <summary>The ClassJob table's roles of ranged DPS and healers, and Red Mage's row (game tables, 2026-12-04).</summary>
+    public const byte RangedRole = 3;
+    public const byte HealerRole = 4;
+    public const uint RedMage = 35;
 
-    public static string CommandFor(bool running, bool frontline = false) => running ? "/rotation off" : StartCommand(frontline);
+    /// <summary>The player's job and its role; set by the plugin, null in tests.</summary>
+    public static Func<(uint Job, byte Role)>? Job { get; set; }
+
+    /// <summary>Read at every press, so the button follows a change of job; null when it cannot be read.</summary>
+    public static (uint Job, byte Role)? JobNow
+    {
+        get
+        {
+            try { return Job?.Invoke(); }
+            catch (Exception) { return null; }   // read inside the hooked UseAction, as the zone is
+        }
+    }
+
+    /// <summary>Whether RSR picks the targets in Frontline: for a job that fights from range. Red Mage's combo is melee and
+    /// its dash goes to the player's target, so it keeps the player's own, as tanks and melee do.</summary>
+    public static bool PicksTargets((uint Job, byte Role)? job)
+        => job is { } now && now.Role is RangedRole or HealerRole && now.Job != RedMage;
+
+    /// <summary>Low HP is named in the command; RSR would otherwise use the type its info-bar click last set.</summary>
+    public static string StartCommand(bool frontline, bool picksTargets) => frontline && picksTargets ? "/rotation auto LowHP" : "/rotation manual";
+
+    public static string CommandFor(bool running, bool frontline, bool picksTargets) => running ? "/rotation off" : StartCommand(frontline, picksTargets);
 
     /// <summary>The command a press sends; null means arm Henched, which a BOCCHI run takes before the zone rule.</summary>
-    public static string? PressCommand(bool running, bool frontline)
-        => WantsHenched(turningOn: !running) ? null : CommandFor(running, frontline);
+    public static string? PressCommand(bool running, bool frontline, bool picksTargets)
+        => WantsHenched(turningOn: !running) ? null : CommandFor(running, frontline, picksTargets);
+
+    /// <summary>The press as the button makes it, with the zone and the job it went by.</summary>
+    public static (string? Command, bool Frontline, (uint Job, byte Role)? Job) PressNow(bool running)
+    {
+        var (frontline, job) = (InFrontline, JobNow);
+        return (PressCommand(running, frontline, PicksTargets(job)), frontline, job);
+    }
 
     private static bool? Read(ref PropertyInfo? property, string name)
     {

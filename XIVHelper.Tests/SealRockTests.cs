@@ -218,12 +218,12 @@ public class SealRockTests
         Assert.Equal("Starts on Dec 7 at 3:00 PM.", SealRock.StateUnder(now, TimeZoneInfo.Utc));
         Assert.Equal("Starts on Dec 7 at 10:00 AM.", SealRock.StateUnder(now, East));
         Assert.Equal("Dec 11 at 10:00 AM", SealRock.Again(now, East));
-        Assert.Equal(("Seal Rock, Dec 3 at 6:30 PM", "It was the map this rotation has for that day."),
+        Assert.Equal(("Seal Rock, Dec 3 at 6:30 PM", "The last match checked. Its map is the one this schedule has for that day."),
             SealRock.Entered(new FrontlineSeen(At(12, 4, 2, 30), 431), now, TimeZoneInfo.Utc));
         Assert.Equal("63 to go. Read today at 8:05 AM.", SealRock.WinsUnder(new SealRockWins(37, 100, At(12, 5, 21, 5)), now, East));
         Assert.Equal(new[] { ("Now", "The Fields of Glory"), ("Today at 10:00 AM", "Onsal Hakair"), ("Tomorrow at 10:00 AM", "Worqor Chirteh") },
             SealRock.Coming(now, East, 2));
-        Assert.Equal("The game ran The Borderland Ruins today at 8:30 AM where this rotation has The Fields of Glory, so the times here are not to be trusted until the plugin is updated.",
+        Assert.Equal("The game ran The Borderland Ruins today at 8:30 AM where this schedule has The Fields of Glory, so the times here are not to be trusted until the plugin is updated.",
             SealRock.Doubt(new FrontlineSeen(At(12, 5, 21, 30), 1273), now, East));
     }
 
@@ -383,9 +383,9 @@ public class SealRockTests
         var now = At(12, 5, 22, 0);
         Assert.Null(SealRock.Doubt(null, now, Ph));
         Assert.Null(SealRock.Doubt(new FrontlineSeen(At(12, 4, 2, 30), 431), now, Ph));
-        Assert.Equal("The game ran The Borderland Ruins today at 9:30 PM where this rotation has The Fields of Glory, so the times here are not to be trusted until the plugin is updated.",
+        Assert.Equal("The game ran The Borderland Ruins today at 9:30 PM where this schedule has The Fields of Glory, so the times here are not to be trusted until the plugin is updated.",
             SealRock.Doubt(new FrontlineSeen(At(12, 5, 21, 30), 1273), now, Ph));
-        Assert.Equal("The game ran Seal Rock on Dec 1 at 9:30 PM where this rotation has The Borderland Ruins, so the times here are not to be trusted until the plugin is updated.",
+        Assert.Equal("The game ran Seal Rock on Dec 1 at 9:30 PM where this schedule has The Borderland Ruins, so the times here are not to be trusted until the plugin is updated.",
             SealRock.Doubt(new FrontlineSeen(At(12, 1, 21, 30), 431), now, Ph));
     }
 
@@ -393,11 +393,11 @@ public class SealRockTests
     public void The_last_match_entered_is_said_with_whether_the_rotation_had_it()
     {
         var now = At(12, 5, 22, 0);
-        Assert.Equal(("None yet", "A Frontline match you enter is held against this rotation, unless it is entered around the daily change."),
+        Assert.Equal(("No match yet", "The map of each Frontline match you enter is compared with this schedule, except one entered around the daily change."),
             SealRock.Entered(null, now, Ph));
-        Assert.Equal(("Seal Rock, yesterday at 2:30 AM", "It was the map this rotation has for that day."),
+        Assert.Equal(("Seal Rock, yesterday at 2:30 AM", "The last match checked. Its map is the one this schedule has for that day."),
             SealRock.Entered(new FrontlineSeen(At(12, 4, 2, 30), 431), now, Ph));
-        Assert.Equal(("The Borderland Ruins, today at 9:30 PM", "This rotation has The Fields of Glory for that day."),
+        Assert.Equal(("The Borderland Ruins, today at 9:30 PM", "The last match checked. This schedule has The Fields of Glory for that day."),
             SealRock.Entered(new FrontlineSeen(At(12, 5, 21, 30), 1273), now, Ph));
     }
 }

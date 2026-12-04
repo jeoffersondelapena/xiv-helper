@@ -431,7 +431,7 @@ internal sealed class HelperWindow : IDisposable
                 M3Widgets.RowValue(SealRock.Name, SealRock.State(utc), SealRock.StateUnder(utc, zone), SealRock.IsOn(utc) ? on : null);
                 M3Widgets.RowValue("After that", SealRock.Again(utc, zone));
                 var entered = SealRock.Entered(view.Seen, utc, zone);
-                M3Widgets.RowValue("Last match entered", entered.Value, entered.Under);
+                M3Widgets.RowValue("Schedule check", entered.Value, entered.Under);
             }
             using (M3Card.Begin("##sealRockDays", "The coming days", FontAwesomeIcon.CalendarAlt))
             {
