@@ -27,6 +27,7 @@ public static class SettingsFile
 
     public const string ButtonPage = "button";
     public const string RanksPage = "ranks";
+    public const string SealRockPage = "sealrock";
     public const string SetupPage = "setup";
     public const string LegsPage = "legs";
     public const string SettingsPage = "settings";
@@ -36,6 +37,7 @@ public static class SettingsFile
     {
         new PageInfo(ButtonPage, "Rotation button", "Combat"),
         new PageInfo(RanksPage, "Job rankings", "Combat"),
+        new PageInfo(SealRockPage, "Seal Rock", "Combat"),
         new PageInfo(SetupPage, "Setup", "Look"),
         new PageInfo(LegsPage, "Body by leg gear", "Look"),
         new PageInfo(SettingsPage, "Settings", "Window"),
@@ -72,16 +74,26 @@ public static class SettingsFile
 
     public static string Unwritten(string why) => $"the settings could not be written ({why.TrimEnd('.')}); the change lasts until the plugin unloads";
 
-    /// <summary>Every known page once: saved ones first, then the rest in the default order.</summary>
+    /// <summary>Every known page once: the saved ones as saved, then each of the rest behind the last page of its own
+    /// section, or at the end when none of that section is there yet.</summary>
     public static List<string> Order(IEnumerable<string>? saved, IReadOnlyList<string> known)
     {
         var order = new List<string>();
         foreach (var id in saved ?? Array.Empty<string>())
             if (id is not null && known.Contains(id) && !order.Contains(id)) order.Add(id);
         foreach (var id in known)
-            if (!order.Contains(id)) order.Add(id);
+        {
+            if (order.Contains(id)) continue;
+            // a page a later build adds joins its section, so the section's name does not show twice
+            var section = Section(id);
+            var last = section is null ? -1 : order.FindLastIndex(other => Section(other) == section);
+            if (last < 0) order.Add(id);
+            else order.Insert(last + 1, id);
+        }
         return order;
     }
+
+    private static string? Section(string id) => Pages.FirstOrDefault(page => page.Id == id)?.Section;
 
     /// <summary>One page a step up (-1) or down (1); null when it cannot move that way.</summary>
     public static List<string>? Moved(IReadOnlyList<string> order, string id, int step)

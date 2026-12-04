@@ -37,7 +37,7 @@ public sealed class HelperSettingsTests : IDisposable
     [Fact]
     public void Every_page_is_listed_once_and_the_default_order_keeps_sections_together()
     {
-        Assert.Equal(new[] { "button", "ranks", "setup", "legs", "settings" }, Default);
+        Assert.Equal(new[] { "button", "ranks", "sealrock", "setup", "legs", "settings" }, Default);
         Assert.Equal(Default.Count, Default.Distinct().Count());
         var sections = SettingsFile.Pages.Select(page => page.Section).ToList();
         // a section's name shows wherever the section changes
@@ -57,12 +57,12 @@ public sealed class HelperSettingsTests : IDisposable
     }
 
     [Fact]
-    public void A_saved_order_is_kept_and_what_it_does_not_name_follows_in_the_default_order()
+    public void A_saved_order_is_kept_and_what_it_does_not_name_joins_its_section()
     {
-        Assert.Equal(new[] { "legs", "button", "ranks", "setup", "settings" }, SettingsFile.Order(new[] { "legs" }, Default));
-        Assert.Equal(new[] { "settings", "legs", "setup", "ranks", "button" }, SettingsFile.Order(new[] { "settings", "legs", "setup", "ranks", "button" }, Default));
+        Assert.Equal(new[] { "legs", "setup", "button", "ranks", "sealrock", "settings" }, SettingsFile.Order(new[] { "legs" }, Default));
+        Assert.Equal(new[] { "settings", "legs", "setup", "ranks", "button", "sealrock" }, SettingsFile.Order(new[] { "settings", "legs", "setup", "ranks", "button" }, Default));
         // a page of another build, a page named twice and a hole in the list
-        Assert.Equal(new[] { "setup", "button", "ranks", "legs", "settings" }, SettingsFile.Order(new[] { "gone", "setup", "setup", null!, "button" }, Default));
+        Assert.Equal(new[] { "setup", "legs", "button", "ranks", "sealrock", "settings" }, SettingsFile.Order(new[] { "gone", "setup", "setup", null!, "button" }, Default));
         Assert.Equal(Default, SettingsFile.Order(null, Default));
         Assert.Equal(Default, SettingsFile.Order(Array.Empty<string>(), Default));
     }
@@ -70,32 +70,32 @@ public sealed class HelperSettingsTests : IDisposable
     [Fact]
     public void A_page_moves_one_step_and_stops_at_the_ends()
     {
-        Assert.Equal(new[] { "ranks", "button", "setup", "legs", "settings" }, SettingsFile.Moved(Default, "ranks", -1));
-        Assert.Equal(new[] { "button", "setup", "ranks", "legs", "settings" }, SettingsFile.Moved(Default, "ranks", 1));
-        Assert.Equal(new[] { "button", "ranks", "setup", "settings", "legs" }, SettingsFile.Moved(Default, "settings", -1));
+        Assert.Equal(new[] { "ranks", "button", "sealrock", "setup", "legs", "settings" }, SettingsFile.Moved(Default, "ranks", -1));
+        Assert.Equal(new[] { "button", "sealrock", "ranks", "setup", "legs", "settings" }, SettingsFile.Moved(Default, "ranks", 1));
+        Assert.Equal(new[] { "button", "ranks", "sealrock", "setup", "settings", "legs" }, SettingsFile.Moved(Default, "settings", -1));
         Assert.Null(SettingsFile.Moved(Default, "button", -1));
         Assert.Null(SettingsFile.Moved(Default, "settings", 1));
         Assert.Null(SettingsFile.Moved(Default, "gone", 1));
         Assert.Null(SettingsFile.Moved(Default, "ranks", 0));
         // the list handed in is left as it was
-        Assert.Equal(new[] { "button", "ranks", "setup", "legs", "settings" }, Default);
+        Assert.Equal(new[] { "button", "ranks", "sealrock", "setup", "legs", "settings" }, Default);
     }
 
     [Fact]
     public void A_list_of_pages_is_put_in_an_order_only_when_it_holds_exactly_those_pages()
     {
-        var pages = new List<(string Id, int Made)> { ("button", 1), ("ranks", 2), ("setup", 3), ("legs", 4), ("settings", 5) };
-        Assert.True(SettingsFile.Sort(pages, page => page.Id, new[] { "legs", "settings", "button", "setup", "ranks" }));
-        Assert.Equal(new[] { ("legs", 4), ("settings", 5), ("button", 1), ("setup", 3), ("ranks", 2) }, pages);
+        var pages = new List<(string Id, int Made)> { ("button", 1), ("ranks", 2), ("sealrock", 3), ("setup", 4), ("legs", 5), ("settings", 6) };
+        Assert.True(SettingsFile.Sort(pages, page => page.Id, new[] { "legs", "settings", "button", "sealrock", "setup", "ranks" }));
+        Assert.Equal(new[] { ("legs", 5), ("settings", 6), ("button", 1), ("sealrock", 3), ("setup", 4), ("ranks", 2) }, pages);
         Assert.True(SettingsFile.Sort(pages, page => page.Id, Default));
-        Assert.Equal(new[] { 1, 2, 3, 4, 5 }, pages.Select(page => page.Made));
+        Assert.Equal(new[] { 1, 2, 3, 4, 5, 6 }, pages.Select(page => page.Made));
 
         // a page short, a page too many, a page twice, an id from elsewhere: the list stays as it is
         var before = pages.ToList();
-        Assert.False(SettingsFile.Sort(pages, page => page.Id, new[] { "legs", "settings", "button", "setup" }));
-        Assert.False(SettingsFile.Sort(pages, page => page.Id, new[] { "legs", "settings", "button", "setup", "ranks", "more" }));
-        Assert.False(SettingsFile.Sort(pages, page => page.Id, new[] { "legs", "legs", "button", "setup", "ranks" }));
-        Assert.False(SettingsFile.Sort(pages, page => page.Id, new[] { "legs", "settings", "button", "setup", "other" }));
+        Assert.False(SettingsFile.Sort(pages, page => page.Id, new[] { "legs", "settings", "button", "setup", "ranks" }));
+        Assert.False(SettingsFile.Sort(pages, page => page.Id, new[] { "legs", "settings", "button", "setup", "ranks", "sealrock", "more" }));
+        Assert.False(SettingsFile.Sort(pages, page => page.Id, new[] { "legs", "legs", "button", "setup", "ranks", "sealrock" }));
+        Assert.False(SettingsFile.Sort(pages, page => page.Id, new[] { "legs", "settings", "button", "setup", "sealrock", "other" }));
         var twice = new List<(string Id, int Made)> { ("button", 1), ("button", 2) };
         Assert.False(SettingsFile.Sort(twice, page => page.Id, new[] { "button", "ranks" }));
         Assert.Equal(before, pages);
@@ -127,7 +127,7 @@ public sealed class HelperSettingsTests : IDisposable
         Assert.True(draft.Move(store.PageOrder, "legs", -1));
         Assert.True(draft.Move(store.PageOrder, "legs", -1));
         // the list shows the new order; the sidebar's order and the file do not know of it
-        Assert.Equal(new[] { "button", "legs", "ranks", "setup", "settings" }, draft.Shown(store.PageOrder));
+        Assert.Equal(new[] { "button", "ranks", "legs", "sealrock", "setup", "settings" }, draft.Shown(store.PageOrder));
         Assert.True(draft.Unsaved(store.PageOrder));
         Assert.Equal(Default, store.PageOrder);
         Assert.Equal(0, raised);
@@ -135,7 +135,7 @@ public sealed class HelperSettingsTests : IDisposable
         Assert.Equal(Default, new SettingsStore(FilePath).PageOrder);
 
         Assert.Equal(OrderSave.Saved, draft.Save(store));
-        Assert.Equal(new[] { "button", "legs", "ranks", "setup", "settings" }, store.PageOrder);
+        Assert.Equal(new[] { "button", "ranks", "legs", "sealrock", "setup", "settings" }, store.PageOrder);
         Assert.Equal(1, raised);
         Assert.False(draft.Any);
         Assert.False(draft.Unsaved(store.PageOrder));
@@ -161,7 +161,7 @@ public sealed class HelperSettingsTests : IDisposable
         Assert.False(draft.Any);
         Assert.Equal(saved, draft.Shown(saved));
         Assert.False(draft.Unsaved(saved));
-        Assert.Equal(new[] { "button", "ranks", "setup", "settings", "legs" }, store.PageOrder);
+        Assert.Equal(new[] { "button", "ranks", "sealrock", "setup", "settings", "legs" }, store.PageOrder);
         Assert.Equal(store.PageOrder, new SettingsStore(FilePath).PageOrder);
     }
 
@@ -196,16 +196,16 @@ public sealed class HelperSettingsTests : IDisposable
         second.Follow(start.AddHours(1));
         var saved = second.PageOrder;
         Assert.True(draft.Stale(saved));
-        Assert.Equal(new[] { "button", "ranks", "setup", "settings", "legs" }, draft.Shown(saved));
+        Assert.Equal(new[] { "button", "ranks", "sealrock", "setup", "settings", "legs" }, draft.Shown(saved));
         Assert.False(draft.Unsaved(saved));
         // a press on Save in that state saves nothing over the other window's order
         Assert.Equal(OrderSave.Superseded, draft.Save(second));
         Assert.False(draft.Any);
-        Assert.Equal(new[] { "button", "ranks", "setup", "settings", "legs" }, new SettingsStore(FilePath).PageOrder);
+        Assert.Equal(new[] { "button", "ranks", "sealrock", "setup", "settings", "legs" }, new SettingsStore(FilePath).PageOrder);
         // a move made now starts from the order that is saved now
         draft.Move(saved, "button", 1);
         Assert.False(draft.Stale(saved));
-        Assert.Equal(new[] { "ranks", "button", "setup", "settings", "legs" }, draft.Shown(saved));
+        Assert.Equal(new[] { "ranks", "button", "sealrock", "setup", "settings", "legs" }, draft.Shown(saved));
     }
 
     [Fact]
@@ -225,7 +225,7 @@ public sealed class HelperSettingsTests : IDisposable
         Assert.Equal(OrderSave.Superseded, draft.Save(second));
         // the list and the sidebar now have the other window's order, and the file still does
         Assert.Equal(1, raised);
-        Assert.Equal(new[] { "button", "ranks", "setup", "settings", "legs" }, second.PageOrder);
+        Assert.Equal(new[] { "button", "ranks", "sealrock", "setup", "settings", "legs" }, second.PageOrder);
         Assert.Equal(second.PageOrder, draft.Shown(second.PageOrder));
         Assert.Equal(second.PageOrder, new SettingsStore(FilePath).PageOrder);
     }
@@ -246,7 +246,7 @@ public sealed class HelperSettingsTests : IDisposable
         Stamp();
         Assert.Equal(OrderSave.Superseded, draft.Save(second));
         Assert.False(draft.Any);
-        Assert.Equal(new[] { "button", "ranks", "setup", "settings", "legs" }, new SettingsStore(FilePath).PageOrder);
+        Assert.Equal(new[] { "button", "ranks", "sealrock", "setup", "settings", "legs" }, new SettingsStore(FilePath).PageOrder);
         // nothing arranged and nothing new on disk: a press is nothing
         Assert.Equal(OrderSave.Nothing, draft.Save(second));
     }
@@ -301,11 +301,9 @@ public sealed class HelperSettingsTests : IDisposable
         var store = new SettingsStore(FilePath);
         var raised = 0;
         store.Changed += () => raised++;
-        Move(store, "legs", -1);
-        Move(store, "legs", -1);
-        Move(store, "legs", -1);
-        Assert.Equal(new[] { "legs", "button", "ranks", "setup", "settings" }, store.PageOrder);
-        Assert.Equal(3, raised);
+        for (var step = 0; step < 4; step++) Move(store, "legs", -1);
+        Assert.Equal(new[] { "legs", "button", "ranks", "sealrock", "setup", "settings" }, store.PageOrder);
+        Assert.Equal(4, raised);
         Assert.Equal(store.PageOrder, new SettingsStore(FilePath).PageOrder);
         // the draft a write goes through is not left beside the file
         Assert.Equal(new[] { FilePath }, Directory.GetFiles(folder));
@@ -322,14 +320,14 @@ public sealed class HelperSettingsTests : IDisposable
         store.Follow(start.AddHours(1));
         store.Follow(start.AddHours(2));
         Assert.Equal(new[] { "settings: moved", "settings: moved", "settings: off" }, said.Skip(1));
-        Assert.StartsWith("settings: pages button, ranks, setup, legs, settings; ranks in the bar on, Letters (at load)", said[0]);
+        Assert.StartsWith("settings: pages button, ranks, sealrock, setup, legs, settings; ranks in the bar on, Letters (at load)", said[0]);
         // another writer is read before the next change, and said
         File.WriteAllText(FilePath, SettingsFile.ToJson(new HelperSettings { Pages = new List<string> { "settings" } }));
         Stamp();
         store.Change(current => current with { RanksBar = BarStyle.Colours }, "style");
-        Assert.Equal("settings: pages settings, button, ranks, setup, legs; ranks in the bar on, Letters (before a change)", said[^2]);
+        Assert.Equal("settings: pages settings, button, ranks, sealrock, setup, legs; ranks in the bar on, Letters (before a change)", said[^2]);
         Assert.Equal("settings: style", said[^1]);
-        Assert.Equal(new[] { "settings", "button", "ranks", "setup", "legs" }, store.PageOrder);
+        Assert.Equal(new[] { "settings", "button", "ranks", "sealrock", "setup", "legs" }, store.PageOrder);
         Assert.Equal(BarStyle.Colours, new SettingsStore(FilePath).Current.RanksBar);
     }
 
@@ -379,7 +377,7 @@ public sealed class HelperSettingsTests : IDisposable
         // the second window still holds the default order in memory
         second.Change(current => current with { RanksBar = BarStyle.Colours }, "style");
         var fresh = new SettingsStore(FilePath);
-        Assert.Equal(new[] { "button", "ranks", "legs", "setup", "settings" }, fresh.PageOrder);
+        Assert.Equal(new[] { "button", "ranks", "sealrock", "legs", "setup", "settings" }, fresh.PageOrder);
         Assert.Equal(BarStyle.Colours, fresh.Current.RanksBar);
         Assert.Equal(fresh.PageOrder, second.PageOrder);
     }
@@ -401,7 +399,7 @@ public sealed class HelperSettingsTests : IDisposable
         Assert.Equal(Default, second.PageOrder);
         second.Follow(now.AddSeconds(SettingsStore.FollowSeconds));
         Assert.Equal(1, raised);
-        Assert.Equal(new[] { "button", "ranks", "setup", "settings", "legs" }, second.PageOrder);
+        Assert.Equal(new[] { "button", "ranks", "sealrock", "setup", "settings", "legs" }, second.PageOrder);
         // unchanged since: nothing to say
         second.Follow(now.AddSeconds(SettingsStore.FollowSeconds * 2));
         Assert.Equal(1, raised);
@@ -424,7 +422,7 @@ public sealed class HelperSettingsTests : IDisposable
         Assert.Null(store.Error);
         var fresh = new SettingsStore(FilePath);
         Assert.Null(fresh.Error);
-        Assert.Equal(new[] { "button", "ranks", "legs", "setup", "settings" }, fresh.PageOrder);
+        Assert.Equal(new[] { "button", "ranks", "sealrock", "legs", "setup", "settings" }, fresh.PageOrder);
     }
 
     [Fact]
@@ -446,7 +444,7 @@ public sealed class HelperSettingsTests : IDisposable
         store.Follow(now.AddSeconds(SettingsStore.FollowSeconds * 5));
         Assert.Equal(1, raised);
         Assert.Null(store.Error);
-        Assert.Equal(new[] { "legs", "button", "ranks", "setup", "settings" }, store.PageOrder);
+        Assert.Equal(new[] { "legs", "setup", "button", "ranks", "sealrock", "settings" }, store.PageOrder);
         Assert.EndsWith("(read again after a failure)", said[^1]);
     }
 
@@ -466,7 +464,7 @@ public sealed class HelperSettingsTests : IDisposable
             store.Changed += () => raised++;
             Move(store, "ranks", -1);
             // in use in this window, and said to be unsaved
-            Assert.Equal(new[] { "ranks", "button", "setup", "legs", "settings" }, store.PageOrder);
+            Assert.Equal(new[] { "ranks", "button", "sealrock", "setup", "legs", "settings" }, store.PageOrder);
             Assert.StartsWith("the settings could not be opened (", store.Error);
             Assert.Equal(1, raised);
             File.SetUnixFileMode(FilePath, UnixFileMode.UserRead | UnixFileMode.UserWrite);
@@ -474,7 +472,7 @@ public sealed class HelperSettingsTests : IDisposable
             // once it opens, what it held all along is in use
             store.Follow(start.AddHours(1));
             Assert.Null(store.Error);
-            Assert.Equal(new[] { "legs", "setup", "button", "ranks", "settings" }, store.PageOrder);
+            Assert.Equal(new[] { "legs", "setup", "button", "ranks", "sealrock", "settings" }, store.PageOrder);
             Assert.False(store.Current.RanksInBar);
             Assert.Equal(2, raised);
         }
@@ -496,15 +494,15 @@ public sealed class HelperSettingsTests : IDisposable
             Move(store, "legs", -1);
             Assert.StartsWith("the settings could not be written (", store.Error);
             Assert.EndsWith("); the change lasts until the plugin unloads", store.Error);
-            Assert.Equal(new[] { "button", "legs", "ranks", "setup", "settings" }, store.PageOrder);
+            Assert.Equal(new[] { "button", "ranks", "legs", "sealrock", "setup", "settings" }, store.PageOrder);
             // the file still holds the first move only, and a look at it does not undo the second
-            Assert.Equal(new[] { "button", "ranks", "legs", "setup", "settings" }, new SettingsStore(FilePath).PageOrder);
+            Assert.Equal(new[] { "button", "ranks", "sealrock", "legs", "setup", "settings" }, new SettingsStore(FilePath).PageOrder);
             var raised = 0;
             store.Changed += () => raised++;
             store.Follow(start.AddHours(1));
             store.Follow(start.AddHours(2));
             Assert.Equal(0, raised);
-            Assert.Equal(new[] { "button", "legs", "ranks", "setup", "settings" }, store.PageOrder);
+            Assert.Equal(new[] { "button", "ranks", "legs", "sealrock", "setup", "settings" }, store.PageOrder);
         }
         finally
         {
@@ -513,7 +511,7 @@ public sealed class HelperSettingsTests : IDisposable
         store.Change(current => current with { RanksInBar = false }, "off");
         Assert.Null(store.Error);
         var fresh = new SettingsStore(FilePath);
-        Assert.Equal(new[] { "button", "legs", "ranks", "setup", "settings" }, fresh.PageOrder);
+        Assert.Equal(new[] { "button", "ranks", "legs", "sealrock", "setup", "settings" }, fresh.PageOrder);
         Assert.False(fresh.Current.RanksInBar);
         Assert.Equal(new[] { FilePath }, Directory.GetFiles(folder));
     }
@@ -554,13 +552,38 @@ public sealed class HelperSettingsTests : IDisposable
     }
 
     [Fact]
-    public void A_build_with_a_new_page_shows_it_after_the_saved_ones()
+    public void A_build_with_a_new_page_puts_it_behind_the_last_page_of_its_section()
     {
         // saved by a build that had three pages
         Write("{ \"Version\": 1, \"Pages\": [\"legs\", \"setup\", \"button\"] }");
         var store = new SettingsStore(FilePath);
         Assert.Null(store.Error);
-        Assert.Equal(new[] { "legs", "setup", "button", "ranks", "settings" }, store.PageOrder);
+        Assert.Equal(new[] { "legs", "setup", "button", "ranks", "sealrock", "settings" }, store.PageOrder);
+        // saved by the build before the Seal Rock page, in an order the player arranged
+        Assert.Equal(new[] { "ranks", "button", "sealrock", "setup", "legs", "settings" }, SettingsFile.Order(new[] { "ranks", "button", "setup", "legs", "settings" }, Default));
+        // a section the player split: behind its last page
+        Assert.Equal(new[] { "button", "setup", "ranks", "sealrock", "legs", "settings" }, SettingsFile.Order(new[] { "button", "setup", "ranks", "legs", "settings" }, Default));
+        // none of its section saved: at the end, its pages together
+        Assert.Equal(new[] { "setup", "legs", "settings", "button", "ranks", "sealrock" }, SettingsFile.Order(new[] { "setup", "legs", "settings" }, Default));
+        // a page no section is known for goes to the end
+        Assert.Equal(new[] { "setup", "other" }, SettingsFile.Order(new[] { "setup" }, new[] { "setup", "other" }));
+    }
+
+    [Fact]
+    public void A_page_a_later_build_adds_never_makes_a_section_show_twice()
+    {
+        // the sidebar names a section wherever it changes; the saved orders here keep each section together
+        var random = new Random(20261204);
+        var before = SettingsFile.Pages.Where(page => page.Id != SettingsFile.SealRockPage).ToList();
+        for (var step = 0; step < 200; step++)
+        {
+            var saved = before.GroupBy(page => page.Section).OrderBy(_ => random.Next())
+                .SelectMany(section => section.OrderBy(_ => random.Next())).Select(page => page.Id).ToList();
+            var order = SettingsFile.Order(saved, Default);
+            Assert.Equal(saved, order.Where(id => id != SettingsFile.SealRockPage));
+            var sections = order.Select(id => SettingsFile.Pages.First(page => page.Id == id).Section).ToList();
+            Assert.Equal(sections.Distinct().Count(), sections.Where((section, at) => at == 0 || sections[at - 1] != section).Count());
+        }
     }
 
     [Fact]
@@ -572,6 +595,6 @@ public sealed class HelperSettingsTests : IDisposable
         store.Change(current => current with { RanksBar = BarStyle.Colours }, "colours");
         var fresh = new SettingsStore(FilePath);
         Assert.Equal((false, BarStyle.Colours), (fresh.Current.RanksInBar, fresh.Current.RanksBar));
-        Assert.Equal(new[] { "ranks", "button", "setup", "legs", "settings" }, fresh.PageOrder);
+        Assert.Equal(new[] { "ranks", "button", "sealrock", "setup", "legs", "settings" }, fresh.PageOrder);
     }
 }

@@ -51,6 +51,34 @@ public class MomentTests
     }
 
     [Fact]
+    public void A_moment_to_come_is_said_by_its_own_day()
+    {
+        Assert.Equal("today at 11:00 PM", Moment.Ahead(At(12, 3, 23, 0), Now));
+        Assert.Equal("tomorrow at 11:00 PM", Moment.Ahead(At(12, 4, 23, 0), Now));
+        Assert.Equal("Dec 5 at 11:00 PM", Moment.Ahead(At(12, 5, 23, 0), Now));
+        Assert.Equal("Jan 2, 2027 at 11:00 PM", Moment.Ahead(At(1, 2, 23, 0, 2027), Now));
+        // by the calendar: half an hour ahead, across midnight, is tomorrow
+        Assert.Equal("tomorrow at 12:10 AM", Moment.Ahead(At(12, 4, 0, 10), At(12, 3, 23, 40)));
+        // one that has passed reads as it does elsewhere
+        Assert.Equal("today at 9:05 PM", Moment.Ahead(At(12, 3, 21, 5), Now));
+        Assert.Equal("yesterday at 11:40 PM", Moment.Ahead(At(12, 2, 23, 40), Now));
+        Assert.Equal("Dec 1 at 9:15 AM", Moment.Ahead(At(12, 1, 9, 15), Now));
+    }
+
+    [Fact]
+    public void A_moment_to_come_takes_a_capital_alone_and_on_before_a_date()
+    {
+        Assert.Equal("Today at 11:00 PM", Moment.AheadAlone(At(12, 3, 23, 0), Now));
+        Assert.Equal("Tomorrow at 11:00 PM", Moment.AheadAlone(At(12, 4, 23, 0), Now));
+        Assert.Equal("Dec 5 at 11:00 PM", Moment.AheadAlone(At(12, 5, 23, 0), Now));
+        Assert.Equal("today at 11:00 PM", Moment.AheadOn(At(12, 3, 23, 0), Now));
+        Assert.Equal("tomorrow at 11:00 PM", Moment.AheadOn(At(12, 4, 23, 0), Now));
+        Assert.Equal("yesterday at 11:40 PM", Moment.AheadOn(At(12, 2, 23, 40), Now));
+        Assert.Equal("on Dec 5 at 11:00 PM", Moment.AheadOn(At(12, 5, 23, 0), Now));
+        Assert.Equal("on Dec 1 at 9:15 AM", Moment.AheadOn(At(12, 1, 9, 15), Now));
+    }
+
+    [Fact]
     public void The_time_alone_is_for_a_sentence_that_names_its_day()
     {
         Assert.Equal("9:05 PM", Moment.Time(At(12, 3, 21, 5)));

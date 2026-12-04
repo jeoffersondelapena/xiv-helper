@@ -6,7 +6,7 @@ Renamed from Overlay Doctor on 2026-09-29: it now fronts the overlays, the Mac-s
 One in-game command that brings the ACT overlay stack back and relays the Mac's notes: `/helper`.
 
 ```
-/helper                the plugin's window: the RSR hotbar button to drag out, the job rankings, the character's setup with Save and Forget, its leg gear rule, and the order of these pages
+/helper                the plugin's window: the RSR hotbar button to drag out, the job rankings, Seal Rock's days and wins, the character's setup with Save and Forget, its leg gear rule, and the order of these pages
 /helper overlays       how the IINACT parser and the Browsingway renderer are right now
 /helper overlays fix   restart whichever of the two is unwell, or load one that is missing (was /helper fix, then /helper overlays, until 2026-11-18)
 /helper horn           re-entry into South or North Horn after its timer: off, on, now [north] (go in from Phantom Village at once), or the state
@@ -41,8 +41,8 @@ written, since they need a game patch.
 
 ## The window
 
-`/helper` opens one resizable window with a sidebar on the left and a page for each part: "Rotation button" and
-"Job rankings" under "Combat", "Setup" and "Body by leg gear" under "Look", "Settings" under "Window". The foot of the sidebar repeats the info bar's word for the
+`/helper` opens one resizable window with a sidebar on the left and a page for each part: "Rotation button",
+"Job rankings" and "Seal Rock" under "Combat", "Setup" and "Body by leg gear" under "Look", "Settings" under "Window". The foot of the sidebar repeats the info bar's word for the
 setup ("No setup saved" where the bar has no entry) and opens the Setup page; that page's entry carries a "!" while
 the setup has changed and a "?" while a part could not be read. A click on the info bar entry opens the window on the
 Setup page. In a narrow window the sidebar shrinks to its icons.
@@ -79,8 +79,9 @@ sidebar follows after a reload of the plugin, where the pages are added in the s
 the one the window opens on after the plugin loads. It is also where a click on the window's title goes: the title is
 the library's button for the first page, and its tooltip names that page ("Rotation button" in the default order), not
 the plugin. The sidebar prints a section's name wherever the section changes, so pages of one section that are moved
-apart get the name twice. A page a later build adds follows the saved ones, and an id the build does not know is
-passed over. Every game window looks at the file every five seconds, and a change is made on what the file holds at
+apart get the name twice. A page a later build adds goes behind the last saved page of its own section, or to the
+end when the saved order has none of that section, so that a new page does not make a section's name show twice
+(until 2026-12-04 it followed the saved ones). An id the build does not know is passed over. Every game window looks at the file every five seconds, and a change is made on what the file holds at
 that moment, so a second window does not write an older order back. The file is written beside itself (a draft per
 game window) and moved into place, so the other window never reads half of it; a move the other window's read holds
 up is tried three times with a pause of two thousandths of a second, whether it is refused as a file in use or as no
@@ -100,7 +101,9 @@ none refused. Not seen in the game yet: the Save and Discard buttons, and how th
 
 **How a time is said.** Every time the player reads is worded one way, by `Moment.cs` (tested): "today at 9:05 PM",
 "yesterday at 11:40 PM", and from two days back the date, "Nov 28 at 9:15 PM", with the year once it is another one.
-After a verb a date takes "on" ("saved on Dec 1 at 2:40 AM", "saved today at 2:40 AM"). That goes for the window, the
+After a verb a date takes "on" ("saved on Dec 1 at 2:40 AM", "saved today at 2:40 AM"). A moment still to come is said
+by its own day (`Moment.Ahead`): "today at 11:00 PM", "tomorrow at 11:00 PM", then the date; the forms for a moment that
+has passed never name a day that has not come. That goes for the window, the
 info bar tooltips, the chat lines and the questions. A note that is kept and shown again on a later day (the attention
 file) cannot say "today", so it carries the date in the same form, without the year: "stopped working on Dec 3 at
 2:05 PM". Where "on" would read as part of the sentence the moment stands in brackets ("take it from there by hand
@@ -153,7 +156,10 @@ plugins) and reaches for Dalamud's plugin manager only to load a plugin that is 
 | `XIVHelper/Field/StanceWatcher.cs` | the half-second look at the zone's other tanks; reading RSR's action switches; the game, RSR and file side of the port |
 | `XIVHelper/Setup/SetupWatch.cs` | what a character's setup is, how two of them differ, the words for the info bar and the chat (pure, tested) |
 | `XIVHelper/Setup/SetupWatcher.cs` | reading Penumbra and Customize+, the saved setup per character, the server info bar entry |
-| `XIVHelper/HelperWindow.cs` | the window, drawn with Reborn Material: a sidebar with a page each for the RSR button, the setup (Save and Forget with their questions) and the leg gear rule |
+| `XIVHelper/Pvp/SealRock.cs` | which Frontline map a day has, when Seal Rock is on, and the page's words for it and for the wins (pure, tested) |
+| `XIVHelper/Pvp/SealRockAsk.cs` | when the game is asked for the achievement's count and what becomes of the question (pure, tested) |
+| `XIVHelper/Pvp/SealRockWatcher.cs` | the question to the game and its answer, the PvP profile's record, the Frontline maps entered |
+| `XIVHelper/HelperWindow.cs` | the window, drawn with Reborn Material: a sidebar with a page each for the RSR button, the job rankings, Seal Rock, the setup (Save and Forget with their questions), the leg gear rule and the order of the pages |
 | `XIVHelper/HelperCommands.cs` | what the words after `/helper` ask for (pure, tested) |
 | `XIVHelper/DiagLog.cs` | the per-window diagnostic log and its once-a-minute heartbeat |
 | `XIVHelper.Tests/` | xunit; runs before every commit once the hook is enabled |
@@ -776,3 +782,68 @@ Each load of the file, each change of the entry's text, its hiding and each clic
 21 jobs read on 3 Dec 2026, 17:59 (login); bar D:SAM|VPR, ...`), and so does each step of a reading (`ranks api:
 started (login)`, the tier with the allowance, a line a boss with its parses, time, size and regions, and how it
 ended). (2026-12-03)
+
+## Seal Rock
+
+A page for one goal: the Field Commander's Coat, the reward of the achievement "Between a Rock and a Hard Place V"
+(100 Seal Rock wins, whichever Grand Company they are won with). It says when Seal Rock is the day's Frontline map
+and how many wins the achievement has. Everything is on the page: no info bar entry, no chat line, no standing note
+(the player's choice, 2026-12-04). The page is meant to go once the coat is there: take `SealRockPage` out of
+`SettingsFile.Pages` with its case in `HelperWindow`, and the `Pvp` folder with its tests and its wiring in
+`Plugin.cs`; a saved page order that still names the page is read without it.
+
+**The schedule is the game's own.** The Duty Finder offers one Frontline map a day and the player cannot pick it. The
+game's tables hold the schedule (read on 2026-12-04): each Frontline duty in `ContentFinderCondition` points at a row
+of `ContentCloseCycle`, and those rows count one-day slots from 2018-01-27 15:00 UTC (1517065200), eight to a round,
+with a flag for each slot the duty is open in. Seal Rock has slots 0 and 4, The Fields of Glory slot 1, Onsal Hakair
+2 and 6, Worqor Chirteh 3 and 7, The Borderland Ruins (Secure) slot 5. So the map changes every day at 15:00 UTC
+(11:00 PM in the Philippines), Seal Rock comes every fourth day, and the day after it belongs to The Fields of Glory
+and The Borderland Ruins in turns. `SealRock.cs` carries that round and the epoch as constants. The Frontline
+matches in the plugin's diagnostic logs fit it. They fall on seven of the game's days, each beginning at 11:00 PM in
+the Philippines (2026): The Fields of Glory on the day from Nov 26, Onsal Hakair from Nov 27, Worqor Chirteh from
+Nov 28, Seal Rock from Nov 29, Onsal Hakair from Dec 1, Worqor Chirteh from Dec 2, Seal Rock from Dec 3. The
+Borderland Ruins has not been entered yet; its next day by the table starts on Dec 8 at 11:00 PM. Earlier the same afternoon the page had
+a round of four days, taken from those matches alone, which gave the Borderland Ruins' days to The Fields of
+Glory. The community wiki's formula for the day's map has the same round one day early (its edit of 2026-04-28, read
+on 2026-12-04). A patch can change the tables: read them again after one that touches Frontline.
+
+**The page.** "Frontline" card: "Seal Rock" with "On now" and "Until today at 11:00 PM, 9 hours left." or "In 2 days
+13 hours" and "Starts on Dec 7 at 11:00 PM."; "After that", the start of the Seal Rock day after; "Last match
+entered". "The coming days": today's map and the next eight changes, a whole round. "Field Commander's Coat": "Seal
+Rock wins" ("37 of 100", "63 to go. Read today at 9:05 PM."), "At your record" (how many more matches the PvP
+profile's share of first places over every Frontline map comes to; only with thirty matches or more on record), and
+"Refresh".
+
+**The count is the achievement's own progress.** The plugin asks the game for it as the Achievements window does
+(`Achievement.RequestAchievementProgress`): the first time the page is on screen after a login or a load of the
+plugin, the next time it is on screen after a Seal Rock match was left, and at a press on "Refresh". Never with the
+page closed, never while a zone loads, not in the first ten seconds of a login, and at least five seconds apart. The
+game keeps one slot for such answers and its Achievements window uses it too. Read in the game's code on 2026-12-04:
+the request marks the slot as waiting before it returns, and the answer writes the achievement's number, the count
+and the goal together and marks the slot loaded. So an answer is taken only once the slot was seen waiting, and only
+if it names this achievement (`SealRockAsk.cs`). A question without an answer after fifteen seconds is asked once
+more, and after the second the page says "The game did not answer; Refresh asks again." A call this game build does
+not have is said on the page and not tried again in that session. When the game's list of finished achievements is
+loaded and has this one, the page says it is done whatever the progress answer holds. The count and the record are
+dropped at logout: they are a character's own, and the record is not read in the first ten seconds of a login.
+
+**The schedule is checked against the matches entered.** Each Frontline zone the player enters is held against the
+schedule and kept in `frontline-seen.txt` in the config folder: the last match, and the last one the schedule did not
+have (a time and a zone number, nothing of the character). A match entered between five minutes before a daily
+change and thirty minutes after it is left out: one that began before the change is still entered after it (a
+rejoin, a place in a running match). A match the schedule did not have stays until a build whose schedule has it,
+and while there is one the page opens with "The game ran ... where this rotation has ..., so the times here are not
+to be trusted until the plugin is updated." Both game windows write the file; each takes what is newer in it when
+its page comes on screen and before it writes.
+
+Every question, answer, press and entered map goes to the diagnostic log (`sealrock:` and `frontline:` lines).
+
+**Checked.** The schedule, the words, the file and the asking are in `SealRock.cs` and `SealRockAsk.cs` (tested: the
+seven logged days, the table's slots over 4,000 days, the turn of the year, zones other than this computer's and
+one with summer time, and the asking through logins, presses, a match, answers that are old or about another
+achievement, and a game that does not answer). 36 deliberate breakages of that code and of the page order's rule, one
+at a time, each failed a test. An independent review read the change before the first commit; from it came the half
+hour after the daily change, the hour of the change in zones with summer time, the wait after a login, the second
+question and the wording of three lines. Not run in the game as of 2026-12-04: the page, the question and its answer,
+and the record row. Not known: what the game answers for an achievement that is already done, and whether a question
+asked while the Achievements window shows another achievement's progress disturbs that window.

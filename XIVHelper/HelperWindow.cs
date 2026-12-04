@@ -8,6 +8,7 @@ using Dalamud.Plugin;
 using Dalamud.Plugin.Services;
 using RebornMaterial;
 using XIVHelper.HotbarButton;
+using XIVHelper.Pvp;
 using XIVHelper.Ranks;
 using XIVHelper.Setup;
 
@@ -37,8 +38,8 @@ internal sealed class HelperWindow : IDisposable
     private bool frameFailed;
 
     /// <param name="run">Sends a chat command; false when no plugin took it.</param>
-    public HelperWindow(IDalamudPluginInterface pluginInterface, RsrButton? rsrButton, SetupWatcher? setup, RanksWatcher? ranks, SettingsStore settings,
-                        IPluginLog log, Action<string>? diag, Func<string, bool>? run = null)
+    public HelperWindow(IDalamudPluginInterface pluginInterface, RsrButton? rsrButton, SetupWatcher? setup, RanksWatcher? ranks, SealRockWatcher? sealRock,
+                        SettingsStore settings, IPluginLog log, Action<string>? diag, Func<string, bool>? run = null)
     {
         this.rsrButton = rsrButton;
         this.settings = settings;
@@ -52,7 +53,7 @@ internal sealed class HelperWindow : IDisposable
             M3Brand.Name = Product;
             M3Brand.FallbackIcon = FontAwesomeIcon.LifeRing;
             asking = new Asking(setup, log, diag);
-            main = new Main(rsrButton, setup, ranks, settings, asking, settings.PageOrder, diag, command =>
+            main = new Main(rsrButton, setup, ranks, sealRock, settings, asking, settings.PageOrder, diag, command =>
             {
                 var taken = run?.Invoke(command) ?? false;
                 diag?.Invoke($"window: {command} sent ({(taken ? "taken" : "no plugin took it")})");
@@ -199,6 +200,7 @@ internal sealed class HelperWindow : IDisposable
         private readonly RsrButton? rsrButton;
         private readonly SetupWatcher? setup;
         private readonly RanksWatcher? ranks;
+        private readonly SealRockWatcher? sealRock;
         private readonly SettingsStore settings;
         private readonly Asking asking;
         private readonly Action<string>? diag;
@@ -212,13 +214,14 @@ internal sealed class HelperWindow : IDisposable
 
         // a new id: the window that sized itself left a size behind under the old one
         /// <param name="order">Every page id of <see cref="SettingsFile.Pages"/>, in the sidebar's order.</param>
-        public Main(RsrButton? rsrButton, SetupWatcher? setup, RanksWatcher? ranks, SettingsStore settings, Asking asking, IReadOnlyList<string> order,
-                    Action<string>? diag, Func<string, bool> run)
+        public Main(RsrButton? rsrButton, SetupWatcher? setup, RanksWatcher? ranks, SealRockWatcher? sealRock, SettingsStore settings, Asking asking,
+                    IReadOnlyList<string> order, Action<string>? diag, Func<string, bool> run)
             : base($"{Product}###XIVHelperWindow", "xivhelper", Product, Product, FirstSize, Limits)
         {
             this.rsrButton = rsrButton;
             this.setup = setup;
             this.ranks = ranks;
+            this.sealRock = sealRock;
             this.settings = settings;
             this.asking = asking;
             this.diag = diag;
@@ -235,6 +238,8 @@ internal sealed class HelperWindow : IDisposable
                         "A hotbar button that shows whether Rotation Solver Reborn runs, and switches it.", DrawButton),
                     SettingsFile.RanksPage => new M3Page(id, page.Label, FontAwesomeIcon.ChartBar, page.Section,
                         "The jobs by damage, from FF Logs.", DrawRanks),
+                    SettingsFile.SealRockPage => new M3Page(id, page.Label, FontAwesomeIcon.Flag, page.Section,
+                        "When Seal Rock is the Frontline map, and the wins counted toward the Field Commander's Coat.", DrawSealRock),
                     SettingsFile.SetupPage => new M3Page(id, page.Label, FontAwesomeIcon.UserCheck, page.Section,
                         "Whether this character's mods and Customize+ edits are still as saved.", DrawSetup, badge: Badge),
                     SettingsFile.LegsPage => new M3Page(id, page.Label, FontAwesomeIcon.Socks, page.Section,
@@ -407,6 +412,46 @@ internal sealed class HelperWindow : IDisposable
                 if (RowCombo("How the entry reads", "Letters name the roles, or colours do: red DPS, blue tanks, green healers.", ref chosen, examples, "Pick one")
                     && chosen >= 0 && chosen < styles.Length)
                     ranks.SetStyle(styles[chosen]);
+            }
+        }
+
+        private void DrawSealRock()
+        {
+            if (sealRock is null)
+            {
+                Note("##sealRockMissing", "The Seal Rock page could not be set up in this session; see the Dalamud log.", M3Severity.Error, FontAwesomeIcon.ExclamationTriangle);
+                return;
+            }
+            var view = sealRock.Look();
+            var (utc, zone) = (view.Now, TimeZoneInfo.Local);
+            var on = M3.Scheme.Success;
+            if (SealRock.Doubt(view.Odd, utc, zone) is { } doubt) Note("##sealRockDoubt", doubt, M3Severity.Warning, FontAwesomeIcon.ExclamationTriangle);
+            using (M3Card.Begin("##sealRockWhen", "Frontline", FontAwesomeIcon.Flag))
+            {
+                M3Widgets.RowValue(SealRock.Name, SealRock.State(utc), SealRock.StateUnder(utc, zone), SealRock.IsOn(utc) ? on : null);
+                M3Widgets.RowValue("After that", SealRock.Again(utc, zone));
+                var entered = SealRock.Entered(view.Seen, utc, zone);
+                M3Widgets.RowValue("Last match entered", entered.Value, entered.Under);
+            }
+            using (M3Card.Begin("##sealRockDays", "The coming days", FontAwesomeIcon.CalendarAlt))
+            {
+                foreach (var (when, map) in SealRock.Coming(utc, zone, SealRock.Cycle.Count))
+                    M3Widgets.RowValue(when, map, color: map == SealRock.Name ? on : null);
+                ImGui.Dummy(new Vector2(0f, M3.Space1));
+                Muted($"The map changes every day at {SealRock.ChangeTime(utc, zone)}, in a round of eight days. It is the game's own schedule, read from its "
+                      + "tables on Dec 4, 2026.");
+            }
+            using (M3Card.Begin("##sealRockWins", SealRock.Reward, FontAwesomeIcon.Trophy))
+            {
+                var count = SealRock.Count(view.Wins, view.InGame, view.Asking, view.Failed, utc, zone);
+                M3Widgets.RowValue("Seal Rock wins", count.Value, count.Under);
+                if (SealRock.Estimate(view.Wins, view.Record) is { } estimate) M3Widgets.RowValue("At your record", estimate.Value, estimate.Under);
+                if (M3Widgets.RowButton("Read the count again", view.Asking ? "Reading" : "Refresh", "Asks the game for the achievement's progress.", M3ButtonStyle.Tonal,
+                        FontAwesomeIcon.Sync, view.InGame && !view.Asking && !view.Unavailable))
+                    sealRock.Refresh();
+                ImGui.Dummy(new Vector2(0f, M3.Space1));
+                Muted($"The coat is the reward of the achievement \"Between a Rock and a Hard Place V\": {SealRock.WinsNeeded} Seal Rock wins, whichever Grand Company they were "
+                      + "won with. The count is the achievement's own, read the first time this page is open after a login and again after a Seal Rock match.");
             }
         }
 

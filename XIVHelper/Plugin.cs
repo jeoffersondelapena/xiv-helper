@@ -6,6 +6,7 @@ using Dalamud.Game.Chat;
 using Dalamud.Plugin.Services;
 using XIVHelper.Field;
 using XIVHelper.HotbarButton;
+using XIVHelper.Pvp;
 using XIVHelper.Ranks;
 using XIVHelper.Setup;
 
@@ -44,6 +45,7 @@ public sealed class Plugin : IDalamudPlugin
     private readonly SetupWatcher? setup;
     private readonly SettingsStore settings;
     private readonly RanksWatcher? ranks;
+    private readonly SealRockWatcher? sealRock;
     private readonly HelperWindow? window;
     private int busy;
     private DateTime? reminderShownAt;
@@ -134,6 +136,16 @@ public sealed class Plugin : IDalamudPlugin
             log.Error(ex, "the job rankings could not be set up");
             diag?.Write($"job rankings unavailable: {ex.GetType().Name}: {ex.Message}");
         }
+        try
+        {
+            sealRock = new SealRockWatcher(pluginInterface, clientState, condition, diag is null ? null : diag.Write);
+        }
+        catch (Exception ex)
+        {
+            // its page says so; nothing else leans on it
+            log.Error(ex, "the Seal Rock page could not be set up");
+            diag?.Write($"Seal Rock unavailable: {ex.GetType().Name}: {ex.Message}");
+        }
 
         clientState.Login += OnLogin;
         clientState.TerritoryChanged += OnTerritoryChanged;
@@ -177,7 +189,7 @@ public sealed class Plugin : IDalamudPlugin
 
     // not inlined: a missing library file then fails inside the caller's try
     [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
-    private HelperWindow MakeWindow() => new(pluginInterface, rsrButton, setup, ranks, settings, log, diag is null ? null : diag.Write, commands.ProcessCommand);
+    private HelperWindow MakeWindow() => new(pluginInterface, rsrButton, setup, ranks, sealRock, settings, log, diag is null ? null : diag.Write, commands.ProcessCommand);
 
     public void Dispose()
     {
@@ -343,6 +355,7 @@ public sealed class Plugin : IDalamudPlugin
         setup?.Tick(now);
         settings.Follow(now);
         ranks?.Tick(now);
+        sealRock?.Tick(now);
         if ((now - lastReminderCheck).TotalSeconds < 60 || loginAt is not null || !clientState.IsLoggedIn)
             return;
         lastReminderCheck = now;

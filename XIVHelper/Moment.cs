@@ -36,6 +36,32 @@ public static class Moment
     /// <summary><see cref="Said"/> after a verb: a date takes "on", and "today" and "yesterday" stand as they are.</summary>
     public static string On(DateTime at, DateTime now) => Days(at, now) < 2 ? Said(at, now) : "on " + Said(at, now);
 
+    /// <summary>A moment still to come: "today at 11:00 PM", "tomorrow at 11:00 PM", "Dec 7 at 11:00 PM". Unlike
+    /// <see cref="Said"/> it takes a later day as that day.</summary>
+    public static string Ahead(DateTime at, DateTime now)
+    {
+        var here = Here(at);
+        var day = (here.Date - Here(now).Date).Days switch
+        {
+            0 => "today",
+            1 => "tomorrow",
+            -1 => "yesterday",
+            _ => here.ToString(here.Year == Here(now).Year ? "MMM d" : "MMM d, yyyy", CultureInfo.InvariantCulture),
+        };
+        return $"{day} at {Clock(here)}";
+    }
+
+    /// <summary><see cref="Ahead"/> where it stands alone: "Tomorrow at 11:00 PM".</summary>
+    public static string AheadAlone(DateTime at, DateTime now)
+    {
+        var ahead = Ahead(at, now);
+        return char.ToUpperInvariant(ahead[0]) + ahead[1..];
+    }
+
+    /// <summary><see cref="Ahead"/> after a verb: a date takes "on", a named day stands as it is.</summary>
+    public static string AheadOn(DateTime at, DateTime now)
+        => Math.Abs((Here(at).Date - Here(now).Date).Days) < 2 ? Ahead(at, now) : "on " + Ahead(at, now);
+
     /// <summary>The time alone, for a sentence that names its day already: "9:05 PM".</summary>
     public static string Time(DateTime at) => Clock(Here(at));
 
