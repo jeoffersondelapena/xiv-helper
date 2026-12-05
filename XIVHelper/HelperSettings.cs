@@ -16,6 +16,58 @@ public sealed record HelperSettings
     /// <summary>On, the RSR button leaves the targets to the player in Frontline on tanks, melee and Red Mage; off, as by
     /// default, RSR picks them there on every job.</summary>
     public bool FrontlineByJob { get; init; }
+    /// <summary>Off, none of the plugin's entries is on the server info bar, whatever its own switch says.</summary>
+    public bool InfoBar { get; init; } = true;
+}
+
+/// <summary>The one switch over every entry this plugin puts on the server info bar.</summary>
+public static class BarSwitch
+{
+    public const string Usage = "/helper bar flips XIV Helper's info bar entries; /helper bar on and /helper bar off set them.";
+
+    /// <summary>For a page whose own switch asks for an entry that this one keeps off.</summary>
+    public const string OffNote = "All of XIV Helper's info bar entries are switched off. The switch at the foot of the sidebar, or /helper bar, turns them back on.";
+
+    /// <summary>The state "/helper bar" with these words asks for; null for words it does not know.</summary>
+    public static bool? Wanted(string words, bool now) => words.Trim().ToLowerInvariant() switch
+    {
+        "" => !now,
+        "on" => true,
+        "off" => false,
+        _ => null,
+    };
+
+    public static string Chip(bool on) => on ? "Bar entries: on" : "Bar entries: off";
+
+    public static string Tooltip(bool on) => on
+        ? "XIV Helper's entries on the server info bar are on. A press hides them all, as /helper bar does."
+        : "XIV Helper's entries on the server info bar are all hidden. A press shows them again, as /helper bar does.";
+
+    public static string Said(bool on) => on
+        ? "info bar entries on: each shows again under its own rule."
+        : "info bar entries off: nothing of XIV Helper is on the server info bar until /helper bar, or the switch at the foot of its window's sidebar, turns them back on.";
+
+    public static string Log(bool on) => $"info bar entries {(on ? "on" : "off")}";
+
+    /// <summary>Whether the job rankings' entry may show: its own switch, under the one above all.</summary>
+    public static bool Ranks(HelperSettings settings) => settings.InfoBar && settings.RanksInBar;
+
+    /// <summary>"/helper bar" with its words, carried out on the settings; what to say in chat.</summary>
+    public static string Run(SettingsStore store, string words)
+    {
+        // the other game window may have set it within the seconds between two looks at the file
+        store.Refresh();
+        if (Wanted(words, store.Current.InfoBar) is not { } on) return Usage;
+        store.Change(current => current with { InfoBar = on }, Log(on));
+        return Said(store.Current.InfoBar) + (store.Error is { } error ? $" But {error}." : "");
+    }
+
+    /// <summary>A press on the switch in the window: the opposite of what the window shows.</summary>
+    public static void Press(SettingsStore store)
+    {
+        var on = !store.Current.InfoBar;
+        store.Change(current => current with { InfoBar = on }, Log(on));
+    }
 }
 
 public sealed record PageInfo(string Id, string Label, string Section);
@@ -70,10 +122,14 @@ public static class SettingsFile
     }
 
     // each a clause the settings page ends with a full stop
-    public static string Broken(string why) => $"the settings could not be read ({why.TrimEnd('.')}); the defaults are in use, and a change here replaces the file";
+    /// <param name="kept">Settings other than the defaults are in use, read or set before, and stay.</param>
+    public static string Broken(string why, bool kept = false)
+        => $"the settings could not be read ({why.TrimEnd('.')}); {InUse(kept)}, and a change here replaces the file";
 
-    public static string Unseen(string why)
-        => $"the settings could not be opened ({why.TrimEnd('.')}); the defaults are in use until they can be, and a change made meanwhile is not saved";
+    public static string Unseen(string why, bool kept = false)
+        => $"the settings could not be opened ({why.TrimEnd('.')}); {InUse(kept)} until they can be, and a change made meanwhile is not saved";
+
+    private static string InUse(bool kept) => kept ? "they stay as they were" : "the defaults are in use";
 
     public static string Unwritten(string why) => $"the settings could not be written ({why.TrimEnd('.')}); the change lasts until the plugin unloads";
 
@@ -206,6 +262,8 @@ public sealed class SettingsStore
     private DateTime lastCheck = DateTime.MinValue;
     private Trouble trouble;
     private string? saidError;
+    // what is in use came from a file or from a change made here, not from the defaults alone
+    private bool kept;
 
     public HelperSettings Current { get; private set; } = new();
 
@@ -229,6 +287,7 @@ public sealed class SettingsStore
     {
         if (Stale) Load("before a change");
         Current = change(Current);
+        kept = true;
         // a file that could not be opened may hold an order worth keeping
         if (trouble == Trouble.Unseen)
         {
@@ -307,29 +366,34 @@ public sealed class SettingsStore
         }
     }
 
+    // a file that cannot be read or opened leaves what is in use as it is: a switch set to off must not come back on
+    // because the other game window was writing at that moment
     private void Load(string why)
     {
-        Current = new HelperSettings();
         (trouble, Error) = (Trouble.None, null);
         fileTime = default;
         try
         {
-            if (File.Exists(path))
-            {
-                fileTime = File.GetLastWriteTimeUtc(path);
-                var (read, fault) = SettingsFile.FromJson(File.ReadAllText(path));
-                if (read is null) (trouble, Error) = (Trouble.Broken, SettingsFile.Broken(fault ?? "no reason given"));
-                else Current = read;
-            }
+            // read without asking first whether it is there: that question answers no for a folder closed to this window too
+            var text = File.ReadAllText(path);
+            fileTime = File.GetLastWriteTimeUtc(path);
+            var (found, fault) = SettingsFile.FromJson(text);
+            if (found is null) (trouble, Error) = (Trouble.Broken, SettingsFile.Broken(fault ?? "no reason given", kept));
+            else (Current, kept) = (found, true);
+        }
+        // gone, or never written: the defaults, which is how the settings are put back by hand
+        catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException)
+        {
+            (Current, kept) = (new HelperSettings(), false);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            (trouble, Error) = (Trouble.Unseen, SettingsFile.Unseen(ex.Message));
+            (trouble, Error) = (Trouble.Unseen, SettingsFile.Unseen(ex.Message, kept));
         }
         // a file that stays unreadable is read every few seconds and said once
         if (Error is null)
             diag?.Invoke($"settings: pages {string.Join(", ", PageOrder)}; ranks in the bar {(Current.RanksInBar ? "on" : "off")}, {Current.RanksBar}; "
-                         + $"Frontline targets by job {(Current.FrontlineByJob ? "on" : "off")} ({why})");
+                         + $"Frontline targets by job {(Current.FrontlineByJob ? "on" : "off")}; info bar entries {(Current.InfoBar ? "on" : "off")} ({why})");
         else if (Error != saidError) diag?.Invoke($"settings: {Error} ({why})");
         saidError = Error;
     }

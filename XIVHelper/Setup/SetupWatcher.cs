@@ -273,6 +273,17 @@ internal sealed class SetupWatcher : IDisposable
         }
     }
 
+    /// <summary>The plugin's switch over all its info bar entries; set by the plugin, on while it is not.</summary>
+    public Func<bool>? BarOn { get; set; }
+
+    /// <summary>Called when that switch may have changed: the entry goes or comes back at once.</summary>
+    public void BarSwitched()
+    {
+        var was = entry.Shown;
+        Show(verdict, lines);
+        if (entry.Shown != was) diag?.Invoke($"setup: info bar entry {(entry.Shown ? "shown" : "hidden")} by the switch over all entries");
+    }
+
     /// <summary>Whether the bar names the Customize+ template in use; kept in a file, so every game window follows.</summary>
     public void SetShowName(bool on)
     {
@@ -1006,7 +1017,7 @@ internal sealed class SetupWatcher : IDisposable
     {
         verdict = newVerdict;
         lines = newLines;
-        if (newVerdict == SetupVerdict.Hidden)
+        if (!SetupWatch.OnBar(newVerdict, BarOn?.Invoke() ?? true))
         {
             if (entry.Shown) entry.Shown = false;
             shownBar.Clear();

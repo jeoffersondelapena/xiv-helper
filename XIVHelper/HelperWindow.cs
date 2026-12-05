@@ -323,11 +323,31 @@ internal sealed class HelperWindow : IDisposable
             ? view.Verdict switch { SetupVerdict.Changed => "!", SetupVerdict.Unknown => "?", _ => null }
             : null;
 
+        // the switch over the info bar entries, and under it the setup's word when there is one
         protected override float NavigationFooterHeight(bool expanded)
-            => Word() is null ? 0f : (expanded ? M3Widgets.PillSize(string.Empty).Y : M3Widgets.IconButtonSize) + 2f * M3.Scale;
+        {
+            var bar = expanded ? M3Widgets.ChipHeight : M3Widgets.IconButtonSize;
+            if (Word() is null) return bar + 2f * M3.Scale;
+            return bar + ImGui.GetStyle().ItemSpacing.Y + (expanded ? M3Widgets.PillSize(string.Empty).Y : M3Widgets.IconButtonSize) + 2f * M3.Scale;
+        }
+
+        private void DrawBarSwitch(float width, bool expanded)
+        {
+            var on = settings.Current.InfoBar;
+            bool pressed;
+            if (expanded) pressed = M3Widgets.Chip("##barSwitch", BarSwitch.Chip(on), on, on ? FontAwesomeIcon.Eye : FontAwesomeIcon.EyeSlash, BarSwitch.Tooltip(on));
+            else
+            {
+                ImGui.SetCursorPosX(ImGui.GetCursorPosX() + MathF.Max(0f, (width - M3Widgets.IconButtonSize) * 0.5f));
+                pressed = M3Widgets.IconButton("##barSwitchIcon", on ? FontAwesomeIcon.Eye : FontAwesomeIcon.EyeSlash, BarSwitch.Tooltip(on), M3ButtonStyle.Text,
+                    on ? null : M3.Scheme.OnSurfaceVariant);
+            }
+            if (pressed) BarSwitch.Press(settings);
+        }
 
         protected override void DrawNavigationFooter(float width, bool expanded)
         {
+            DrawBarSwitch(width, expanded);
             if (Word() is not { } word) return;
             bool pressed;
             if (expanded) pressed = M3Widgets.Pill("##setupWord", word.Text, word.Colour, word.Icon, "What the info bar says of this character's setup.", interactive: true);
@@ -420,6 +440,7 @@ internal sealed class HelperWindow : IDisposable
             using (M3Card.Begin("##ranksBar", "Info bar", FontAwesomeIcon.InfoCircle))
             {
                 var inBar = view.InBar;
+                if (inBar && !settings.Current.InfoBar) Note("##ranksBarOff", BarSwitch.OffNote, M3Severity.Info, FontAwesomeIcon.EyeSlash);
                 if (M3Widgets.RowSwitch("Name the best jobs in the info bar", ref inBar, "The two best of each role. A click on the entry opens this page.")) ranks.SetInBar(inBar);
                 var styles = Enum.GetValues<BarStyle>();
                 var examples = styles.Select(style => JobRanks.StyleLabel(style, view.Rows)).ToList();
@@ -639,6 +660,7 @@ internal sealed class HelperWindow : IDisposable
             using (M3Card.Begin("##setupNow", "Now", FontAwesomeIcon.Eye))
             {
                 DrawVerdict(view);
+                if (!settings.Current.InfoBar && view.Verdict != SetupVerdict.Hidden) Note("##setupBarOff", BarSwitch.OffNote, M3Severity.Info, FontAwesomeIcon.EyeSlash);
                 // read only while a setup is watched, so only then is it current
                 if (view.Template is not null && view.Verdict != SetupVerdict.Hidden && view.SavedError is null)
                     M3Widgets.RowValue("Customize+ template in use", view.Template, view.Profile is null ? null : $"In the profile \"{view.Profile}\".");

@@ -320,12 +320,12 @@ public sealed class HelperSettingsTests : IDisposable
         store.Follow(start.AddHours(1));
         store.Follow(start.AddHours(2));
         Assert.Equal(new[] { "settings: moved", "settings: moved", "settings: off" }, said.Skip(1));
-        Assert.StartsWith("settings: pages button, ranks, sealrock, setup, legs, settings; ranks in the bar on, Letters; Frontline targets by job off (at load)", said[0]);
+        Assert.StartsWith("settings: pages button, ranks, sealrock, setup, legs, settings; ranks in the bar on, Letters; Frontline targets by job off; info bar entries on (at load)", said[0]);
         // another writer is read before the next change, and said
         File.WriteAllText(FilePath, SettingsFile.ToJson(new HelperSettings { Pages = new List<string> { "settings" } }));
         Stamp();
         store.Change(current => current with { RanksBar = BarStyle.Colours }, "style");
-        Assert.Equal("settings: pages settings, button, ranks, sealrock, setup, legs; ranks in the bar on, Letters; Frontline targets by job off (before a change)", said[^2]);
+        Assert.Equal("settings: pages settings, button, ranks, sealrock, setup, legs; ranks in the bar on, Letters; Frontline targets by job off; info bar entries on (before a change)", said[^2]);
         Assert.Equal("settings: style", said[^1]);
         Assert.Equal(new[] { "settings", "button", "ranks", "sealrock", "setup", "legs" }, store.PageOrder);
         Assert.Equal(BarStyle.Colours, new SettingsStore(FilePath).Current.RanksBar);
@@ -517,12 +517,45 @@ public sealed class HelperSettingsTests : IDisposable
     }
 
     [Fact]
+    public void A_file_that_breaks_after_it_was_read_leaves_what_it_held_in_use_and_the_next_change_mends_it()
+    {
+        Write(SettingsFile.ToJson(new HelperSettings { Pages = new List<string> { "legs", "setup" }, RanksInBar = false, RanksBar = BarStyle.Colours }));
+        var store = new SettingsStore(FilePath);
+        var raised = 0;
+        store.Changed += () => raised++;
+        Write("{ \"Version\": 1, \"Pages\": [\"legs\"");
+        store.Follow(start.AddHours(1));
+        Assert.EndsWith("); they stay as they were, and a change here replaces the file", store.Error);
+        Assert.Equal(new[] { "legs", "setup", "button", "ranks", "sealrock", "settings" }, store.PageOrder);
+        Assert.Equal((false, BarStyle.Colours), (store.Current.RanksInBar, store.Current.RanksBar));
+        // said once, since the trouble is new, and not again while it lasts
+        Assert.Equal(1, raised);
+        store.Follow(start.AddHours(2));
+        Assert.Equal(1, raised);
+        store.Change(current => current with { RanksInBar = true }, "on");
+        Assert.Null(store.Error);
+        var fresh = new SettingsStore(FilePath);
+        Assert.Equal(new[] { "legs", "setup", "button", "ranks", "sealrock", "settings" }, fresh.PageOrder);
+        Assert.Equal((true, BarStyle.Colours), (fresh.Current.RanksInBar, fresh.Current.RanksBar));
+        // a file that is gone is the defaults: that is how the settings are put back by hand
+        File.Delete(FilePath);
+        fresh.Follow(start.AddHours(3));
+        Assert.Null(fresh.Error);
+        Assert.Equal(Default, fresh.PageOrder);
+        Assert.True(fresh.Current.RanksInBar);
+    }
+
+    [Fact]
     public void Each_trouble_with_the_file_has_its_own_words_without_a_doubled_full_stop()
     {
         Assert.Equal("the settings could not be read (bad json); the defaults are in use, and a change here replaces the file", SettingsFile.Broken("bad json."));
         Assert.Equal("the settings could not be opened (in use); the defaults are in use until they can be, and a change made meanwhile is not saved",
             SettingsFile.Unseen("in use."));
         Assert.Equal("the settings could not be written (denied); the change lasts until the plugin unloads", SettingsFile.Unwritten("denied."));
+        // with settings read before, those stay
+        Assert.Equal("the settings could not be read (bad json); they stay as they were, and a change here replaces the file", SettingsFile.Broken("bad json.", kept: true));
+        Assert.Equal("the settings could not be opened (in use); they stay as they were until they can be, and a change made meanwhile is not saved",
+            SettingsFile.Unseen("in use.", kept: true));
     }
 
     [Fact]
@@ -589,12 +622,19 @@ public sealed class HelperSettingsTests : IDisposable
             Stamp();
             store.Follow(start.AddHours(1));
             Assert.Equal("/rotation auto LowHP", HotbarButton.RsrState.PressNow(running: false).Command);
-            // a file that cannot be read is the default: off
+            // a file that cannot be read leaves the switch as it was last read: off, and then on
             Write("no json");
             store.Follow(start.AddHours(2));
             Assert.NotNull(store.Error);
             Assert.False(store.Current.FrontlineByJob);
             Assert.Equal("/rotation auto LowHP", HotbarButton.RsrState.PressNow(running: false).Command);
+            Write(SettingsFile.ToJson(new HelperSettings { FrontlineByJob = true }));
+            store.Follow(start.AddHours(3));
+            Write("no json");
+            store.Follow(start.AddHours(4));
+            Assert.NotNull(store.Error);
+            Assert.True(store.Current.FrontlineByJob);
+            Assert.Equal("/rotation manual", HotbarButton.RsrState.PressNow(running: false).Command);
         }
         finally
         {

@@ -9,6 +9,7 @@ public enum HelperCommand
     Horn,
     Stance,
     Setup,
+    Bar,
     Unknown,
 }
 
@@ -17,7 +18,8 @@ public static class HelperCommands
 {
     public const string Help = "no word: this plugin's window; overlays: how the parser and the renderer are; overlays fix: restart or load whichever of the two is unwell; "
                                + "horn on|off: go back into the horn after its timer; stance on|off: in an alliance raid, keep RSR from raising the tank stance while another tank has one; "
-                               + "setup: whether this character's mods and Customize+ edits are still as saved";
+                               + "setup: whether this character's mods and Customize+ edits are still as saved; "
+                               + "bar: hide all of this plugin's server info bar entries, or show them again (bar on|off sets it)";
 
     /// <summary>The command and the words left for it. Until 2026-12-01 no word printed the overlays' state and
     /// "button" opened the window; "button" still does, so a macro written then keeps working.</summary>
@@ -38,11 +40,13 @@ public static class HelperCommands
                 return (HelperCommand.Stance, rest);
             case "setup":
                 return (HelperCommand.Setup, rest);
+            case "bar":
+                return (HelperCommand.Bar, rest);
             default:
                 return (HelperCommand.Unknown, "");
         }
     }
 
     public static string UnknownLine(string args)
-        => $"\"{args.Trim()}\" is not a command here. /helper opens the window; the others are /helper overlays, /helper {Doctor.RepairWords}, /helper horn, /helper stance and /helper setup.";
+        => $"\"{args.Trim()}\" is not a command here. /helper opens the window; the others are /helper overlays, /helper {Doctor.RepairWords}, /helper horn, /helper stance, /helper setup and /helper bar.";
 }

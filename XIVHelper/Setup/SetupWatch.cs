@@ -416,6 +416,9 @@ public static class SetupWatch
         return name[..cut].TrimEnd() + "...";
     }
 
+    /// <summary>Whether the entry is on the info bar: a verdict to show, and the plugin's switch over its entries on.</summary>
+    public static bool OnBar(SetupVerdict verdict, bool barOn) => barOn && verdict != SetupVerdict.Hidden;
+
     /// <summary>What the info bar entry was last given, so that it is written again only when its text or its colour
     /// changes: with a template named, the colour is all that tells the verdicts apart.</summary>
     public sealed class BarShown

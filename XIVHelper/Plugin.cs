@@ -128,6 +128,8 @@ public sealed class Plugin : IDalamudPlugin
         }
         settings = new SettingsStore(Path.Combine(pluginInterface.ConfigDirectory.FullName, SettingsFile.FileName), diag is null ? null : diag.Write);
         RsrState.ByJob = () => settings.Current.FrontlineByJob;
+        if (setup is not null) setup.BarOn = () => settings.Current.InfoBar;
+        settings.Changed += OnSettingsChanged;
         try
         {
             ranks = new RanksWatcher(pluginInterface, dtrBar, clientState, data, settings, diag is null ? null : diag.Write);
@@ -199,6 +201,7 @@ public sealed class Plugin : IDalamudPlugin
         chat.ChatMessage -= OnChatMessage;
         clientState.TerritoryChanged -= OnTerritoryChanged;
         framework.Update -= OnUpdate;
+        settings.Changed -= OnSettingsChanged;
         commands.RemoveHandler(Command);
         if (window is not null)
         {
@@ -424,6 +427,9 @@ public sealed class Plugin : IDalamudPlugin
         }
     }
 
+    // the job rankings follow the settings themselves
+    private void OnSettingsChanged() => setup?.BarSwitched();
+
     private void OnCommand(string command, string args)
     {
         var (what, rest) = HelperCommands.Parse(args);
@@ -447,6 +453,9 @@ public sealed class Plugin : IDalamudPlugin
             case HelperCommand.Setup:
                 foreach (var line in setup?.Command(rest) ?? new[] { "the setup watch could not be set up in this session; see the Dalamud log." })
                     chat.Print("XIV Helper: " + line);
+                return;
+            case HelperCommand.Bar:
+                chat.Print("XIV Helper: " + BarSwitch.Run(settings, rest));
                 return;
             case HelperCommand.Unknown:
                 chat.Print("XIV Helper: " + HelperCommands.UnknownLine(args));

@@ -124,7 +124,7 @@ internal sealed class RanksWatcher : IDisposable
     private void Show()
     {
         var style = settings.Current.RanksBar;
-        if (reader.Entry(settings.Current.RanksInBar, style, DateTime.Now) is not { } shown)
+        if (reader.Entry(BarSwitch.Ranks(settings.Current), style, DateTime.Now) is not { } shown)
         {
             if (entry.Shown)
             {

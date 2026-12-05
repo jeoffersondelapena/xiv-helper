@@ -19,6 +19,9 @@ public class HelperCommandsTests
     [InlineData("STANCE", HelperCommand.Stance, "")]
     [InlineData("setup", HelperCommand.Setup, "")]
     [InlineData("setup save", HelperCommand.Setup, "save")]
+    [InlineData("bar", HelperCommand.Bar, "")]
+    [InlineData("bar off", HelperCommand.Bar, "off")]
+    [InlineData(" BAR  On ", HelperCommand.Bar, "On")]
     [InlineData("button now", HelperCommand.Unknown, "")]
     [InlineData("status", HelperCommand.Unknown, "")]
     public void The_words_after_the_command_pick_what_it_does(string args, HelperCommand command, string words)
@@ -38,14 +41,14 @@ public class HelperCommandsTests
     {
         var line = HelperCommands.UnknownLine(" fix ");
         Assert.StartsWith("\"fix\" is not a command here.", line);
-        foreach (var word in new[] { "/helper overlays fix", "/helper horn", "/helper stance", "/helper setup" })
+        foreach (var word in new[] { "/helper overlays fix", "/helper horn", "/helper stance", "/helper setup", "/helper bar" })
             Assert.Contains(word, line);
     }
 
     [Fact]
     public void The_help_names_every_command()
     {
-        foreach (var word in new[] { "overlays", "overlays fix", "horn", "stance", "setup", "window" })
+        foreach (var word in new[] { "overlays", "overlays fix", "horn", "stance", "setup", "window", "bar: hide all", "bar on|off" })
             Assert.Contains(word, HelperCommands.Help);
     }
 }

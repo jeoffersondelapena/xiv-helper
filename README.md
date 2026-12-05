@@ -12,6 +12,7 @@ One in-game command that brings the ACT overlay stack back and relays the Mac's 
 /helper horn           re-entry into South or North Horn after its timer: off, on, now [north] (go in from Phantom Village at once), or the state
 /helper stance         the tank stance watch for alliance raids: off, on, or the state
 /helper setup          whether this character's mods and Customize+ edits are as saved, with every difference
+/helper bar            hide every server info bar entry of this plugin, or show them again; bar on and bar off set it
 ```
 
 Until 2026-12-01 `/helper` alone printed the overlays' state and the window, then "XIV Helper: RSR button", opened with
@@ -46,6 +47,22 @@ written, since they need a game patch.
 setup ("No setup saved" where the bar has no entry) and opens the Setup page; that page's entry carries a "!" while
 the setup has changed and a "?" while a part could not be read. A click on the info bar entry opens the window on the
 Setup page. In a narrow window the sidebar shrinks to its icons.
+
+**One switch over the info bar entries.** Above that word, at the foot of the sidebar and so on every page, a chip
+reads "Bar entries: on" or "Bar entries: off" (an eye icon when the sidebar shows icons only). A press, or `/helper bar`,
+takes every entry this plugin puts on the server info bar off it, or brings them back; `/helper bar on` and
+`/helper bar off` set it, and the command says in chat what it came to. They are on by default. It is one setting for
+every character (`InfoBar` in `settings.json`), so the other game window follows within five seconds, and a flip counts
+from what was last set in either window. Off, no entry shows whatever its own switch says: the setup entry and the job
+rankings' entry today. Their own switches keep their values, the pages they are on say that the entries are all off,
+and on again each entry is back under its own rule at once. What the entries would say stays in the window: the
+setup's word under the chip, the rankings on their page. The rules and the words are in `BarSwitch`
+(`HelperSettings.cs`) and `SetupWatch.OnBar`, tested from the press's and the command's side for two game windows
+(`BarSwitchTests.cs`). The player's request of 2026-12-05; the place is the sidebar's foot because it is the one spot
+that is in view on every page. Two independent reviews found no blocker; the first found that a settings file read at
+a bad moment would have put the entries back on, which led to the file's handling below, and the second was on that
+handling. Fourteen deliberate breaks of the code each failed a test. Not seen in the game when this was written,
+above all how the chip sits at the foot of the sidebar.
 
 The two "Look" pages carry an "Other plugins" card under their first card, with "Open" beside "Customize+" and beside
 "Penumbra". Each sends that plugin's own command (`/customize`, `/penumbra`), which shows its window, or hides it when
@@ -88,9 +105,12 @@ up is tried three times with a pause of two thousandths of a second, whether it 
 access (under the launcher's Wine a move onto a file another process has open is refused as no access: seen on
 2026-12-03 with the job rankings' file, whose move is made the same way; this file's own was not tried there).
 What goes wrong with the file is said on the page, each case in its own words. A file whose text cannot be read: the
-defaults are in use and the next change replaces it. A file that cannot be opened: the defaults are in use, a change
-made meanwhile stays in memory and is not written, since the file may hold an order worth keeping, and the file is
-tried again every five seconds. A change that cannot be written: it stays in use and goes to the file with the next
+settings stay as they were (the defaults when the window had none yet) and the next change replaces it. A file that
+cannot be opened, or a folder closed to the window: they stay as they were too, a change made meanwhile stays in
+memory and is not written, since the file may hold an order worth keeping, and the file is tried again every five
+seconds. Until 2026-12-05 both cases fell back to the defaults at once, which would have brought hidden info bar
+entries back whenever a look at the file met the other window's write; a file that is gone still means the defaults,
+so deleting it puts the settings back. A change that cannot be written: it stays in use and goes to the file with the next
 change that can. The order, the arranging, the moves and the file are in
 `HelperSettings.cs` (tested: among others a run of 800 random presses of arrows, Save and Discard in which only a
 save changes the saved order, a run of 600 saved moves checked against the file as a window opened later reads it,
