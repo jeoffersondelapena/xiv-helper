@@ -269,7 +269,7 @@ public sealed class RanksRefresher : IDisposable
         var jobs = Fflogs.Combine(start.Jobs, bosses);
         if (jobs.Count == 0) return Ended(RefreshPhase.Failed, $"FF Logs lists no parses for {start.Tier.Name} yet");
         var counted = Fflogs.Counted(bosses);
-        var file = Fflogs.Reading(start.Tier, jobs, counted, clock().ToUniversalTime());
+        var file = Fflogs.Reading(start.Tier, jobs, counted, clock().ToUniversalTime(), Fflogs.Detail(start.Jobs, bosses));
         if (JobRanks.Fault(file) is { } unfit) return Ended(RefreshPhase.Failed, $"what FF Logs sent cannot be used ({unfit})");
         cancel.ThrowIfCancellationRequested();
         try

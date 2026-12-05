@@ -200,6 +200,8 @@ internal sealed class HelperWindow : IDisposable
         private readonly RsrButton? rsrButton;
         private readonly SetupWatcher? setup;
         private readonly RanksWatcher? ranks;
+        private bool ranksHowOpen;
+        private string? ranksHowJob;
         private readonly SealRockWatcher? sealRock;
         private readonly SettingsStore settings;
         private readonly CharacterStore characters;
@@ -433,6 +435,7 @@ internal sealed class HelperWindow : IDisposable
             }
             using (M3Card.Begin("##ranksAll", "All jobs", FontAwesomeIcon.ListOl))
                 DrawRankTable(view.Rows);
+            DrawRanksHow(file, view.Rows, view.KeyWhy is null);
             using (M3Card.Begin("##ranksSource", "Where the numbers are from", FontAwesomeIcon.Database))
             {
                 M3Widgets.RowValue("From", file.Title.Length > 0 ? file.Title : "FF Logs", file.View.Length > 0 ? file.View : null);
@@ -503,8 +506,9 @@ internal sealed class HelperWindow : IDisposable
             ImGui.Dummy(new Vector2(0f, M3.Space1));
             Muted(view.KeyWhy is null
                 ? $"The plugin asks FF Logs with the key in {Fflogs.KeyFile}, at every login and when Refresh is pressed. For each boss of the newest savage tier it takes every "
-                  + "job's 100 best parses by aDPS. A job's score on a boss is the middle one of them against the best job's, which counts 100, and the list holds the average "
-                  + "over the bosses. Only those numbers are kept, no player's name."
+                  + "job's 100 best parses by aDPS. A job's score on a boss is the middle of them against the best job's, which counts 100, and the list holds the average "
+                  + $"over the bosses.{(view.File is null ? "" : $" \"{RanksExplain.Title}\" above goes through it step by step.")} Only amounts are kept, never a "
+                  + "player's name."
                 : $"With a key the plugin reads FF Logs itself, at every login and when Refresh is pressed: make an API client at fflogs.com/api/clients and put its id on the "
                   + $"first line of {Fflogs.KeyFile} in this plugin's config folder and its secret on the second. Without one the numbers are those of {JobRanks.FileName}, "
                   + "made by hand as the README tells.");
@@ -581,6 +585,105 @@ internal sealed class HelperWindow : IDisposable
                 ImGui.Dummy(new Vector2(0f, M3.Space1));
                 Muted($"{unknown} of them {(unknown == 1 ? "is no job" : "are no jobs")} this game lists, so {(unknown == 1 ? "it has" : "they have")} no role here.");
             }
+        }
+
+        private void DrawRanksHow(RanksFile file, IReadOnlyList<RankRow> rows, bool key)
+        {
+            using var card = M3ExpandableCard.Begin("##ranksHow", RanksExplain.Title, ref ranksHowOpen, FontAwesomeIcon.Calculator);
+            if (!card.Expanded) return;
+            var source = RanksExplain.Source(file);
+            var madeUp = !ReferenceEquals(source, file);
+            if (madeUp) Note("##ranksHowMadeUp", RanksExplain.MadeUpNote(key), M3Severity.Info, FontAwesomeIcon.InfoCircle);
+            var jobs = RanksExplain.Jobs(source);
+            if (jobs.Count == 0) return;
+            // a job a newer reading no longer lists gives way to the best one
+            var chosen = Math.Max(0, jobs.IndexOf(ranksHowJob ?? ""));
+            if (RowCombo(RanksExplain.PickLabel, RanksExplain.PickUnder, ref chosen, jobs, "Pick one") && chosen >= 0 && chosen < jobs.Count) ranksHowJob = jobs[chosen];
+            chosen = Math.Clamp(chosen, 0, jobs.Count - 1);
+            if (RanksExplain.For(source, jobs[chosen]) is not { } job) return;
+
+            Step(RanksExplain.StepLists, RanksExplain.ListsBody(source));
+            M3Widgets.RowValue("Bosses with parses", RanksExplain.BossNames(source));
+            if (!madeUp && file.View.Length > 0) M3Widgets.RowValue("Leaderboard", file.View);
+
+            Step(RanksExplain.StepMiddle, RanksExplain.MiddleBody);
+            Grid("##ranksHowMiddle", new[] { ("Boss", 2.6f), ("Parses", 1f), ("Highest", 1.3f), ("Around the middle", 2.6f), ("Middle", 1.3f), ("Lowest", 1.3f) },
+                job.Bosses.Select(boss => boss.Own is { } own
+                    ? new[] { boss.Boss, own.Parses.ToString(), RanksExplain.Amount(own.Best), RanksExplain.Around(own), RanksExplain.Amount(own.Middle), RanksExplain.Amount(own.Last) }
+                    : new[] { boss.Boss, "none", "", "", "", "" }));
+            foreach (var boss in job.Counted) M3Text.Bullet(RanksExplain.MiddleSum(boss.Boss, boss.Own!), M3TextStyle.Muted);
+
+            Step(RanksExplain.StepPercent, RanksExplain.PercentBody);
+            Grid("##ranksHowPercent", new[] { ("Boss", 2.6f), (job.Job, 1.6f), ("Best job", 2f), ("Its middle", 1.4f), ("Percent", 1.2f) },
+                job.Bosses.Select(boss => new[]
+                {
+                    boss.Boss, boss.Own is { } own ? RanksExplain.Amount(own.Middle) : "none", boss.BestJob, RanksExplain.Amount(boss.BestMiddle),
+                    boss.Percent is { } percent ? RanksExplain.Number(percent) : "",
+                }));
+            foreach (var boss in job.Bosses) M3Text.Bullet(RanksExplain.PercentSum(job.Job, boss), M3TextStyle.Muted);
+
+            Step(RanksExplain.StepScore, RanksExplain.ScoreBody);
+            M3Text.Draw(RanksExplain.ScoreSum(job), M3TextStyle.Accent, wrap: true);
+            if (RanksExplain.ScoreByHand(job) is { } scoreByHand) M3Text.Draw(scoreByHand, M3TextStyle.Muted, wrap: true);
+            if (!madeUp) M3Text.Draw(RanksExplain.ScoreCheck(job), job.AddsUp ? M3TextStyle.Muted : M3TextStyle.Warning, wrap: true);
+
+            Step(RanksExplain.StepDps, RanksExplain.DpsBody);
+            M3Text.Draw(RanksExplain.DpsSum(job), M3TextStyle.Accent, wrap: true);
+            if (RanksExplain.DpsByHand(job) is { } dpsByHand) M3Text.Draw(dpsByHand, M3TextStyle.Muted, wrap: true);
+            if (!madeUp) M3Text.Draw(RanksExplain.DpsCheck(job), job.DpsAddsUp ? M3TextStyle.Muted : M3TextStyle.Warning, wrap: true);
+
+            Step(RanksExplain.StepPlaces, RanksExplain.PlacesBody);
+            if (!madeUp && RanksExplain.PlaceLine(job.Job, rows) is { Length: > 0 } place) M3Text.Draw(place, M3TextStyle.Accent, wrap: true);
+
+            Step(RanksExplain.Words, null);
+            foreach (var (word, meaning) in RanksExplain.Glossary)
+            {
+                M3Text.Draw(word, M3TextStyle.Label);
+                M3Text.Draw(meaning, M3TextStyle.Muted, wrap: true);
+                ImGui.Dummy(new Vector2(0f, M3.Space1));
+            }
+
+            Step(RanksExplain.Notes, null);
+            foreach (var note in RanksExplain.GoodToKnow) M3Text.Bullet(note, M3TextStyle.Muted);
+        }
+
+        private static void Step(string title, string? body)
+        {
+            ImGui.Dummy(new Vector2(0f, M3.Space2));
+            M3Widgets.SectionLabel(title);
+            if (body is not null) M3Text.Draw(body, M3TextStyle.Body, wrap: true);
+            ImGui.Dummy(new Vector2(0f, M3.Space1));
+        }
+
+        // the first column reads as text, the others as figures
+        private static void Grid(string id, IReadOnlyList<(string Title, float Weight)> columns, IEnumerable<string[]> rows)
+        {
+            var width = MathF.Max(1f, ImGui.GetContentRegionAvail().X - M3Card.RightInset);
+            using (M3Table.PushStyle())
+            {
+                if (ImGui.BeginTable(id, columns.Count, ImGuiTableFlags.RowBg | ImGuiTableFlags.SizingStretchProp | ImGuiTableFlags.PadOuterX, new Vector2(width, 0f)))
+                {
+                    foreach (var (title, weight) in columns) ImGui.TableSetupColumn(title, ImGuiTableColumnFlags.WidthStretch, weight);
+                    ImGui.TableNextRow(ImGuiTableRowFlags.Headers);
+                    for (var at = 0; at < columns.Count; at++)
+                    {
+                        ImGui.TableNextColumn();
+                        M3Table.Header(columns[at].Title, null, center: at > 0);
+                    }
+                    foreach (var row in rows)
+                    {
+                        ImGui.TableNextRow();
+                        for (var at = 0; at < columns.Count; at++)
+                        {
+                            ImGui.TableNextColumn();
+                            if (at == 0) ImGui.TextUnformatted(row[at]);
+                            else M3Table.CenteredText(row[at]);
+                        }
+                    }
+                    ImGui.EndTable();
+                }
+            }
+            ImGui.Dummy(new Vector2(0f, M3.Space1));
         }
 
         private void DrawSettings()

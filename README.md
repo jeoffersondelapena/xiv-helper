@@ -798,6 +798,52 @@ others are on the page (the other window's reading, a file put there by hand) it
 and without a key it says why FF Logs cannot be asked, whatever went before. A reading of fourteen days or more gets a
 warning. "Info bar" holds the entry's switch and its style.
 
+**The explanation.** Under "All jobs" a card "How the score is worked out" opens and closes by a press on its header
+and is closed when the plugin loads (the player's request of 2026-12-05: a step by step explanation to expand and
+collapse, "as detailed as possible" with examples, the form left to me; a card on the page so that it stays beside the
+list it explains, and the library's own collapsible card). A dropdown picks the job the examples are shown for, the
+best one first. Then, each with that job's own numbers of the reading:
+
+1. what FF Logs lists (the bosses with parses, the leaderboard);
+2. the middle of the job's list on each boss, as a table (parses, highest, the two around the middle, the middle,
+   lowest) and one sentence a boss ("the 50th highest is ... and the 51st is ...; halfway between them: ...");
+3. the percent against the best job on each boss, as a table and a sentence ("46,052.9 ÷ 46,439.4 (Samurai) × 100 =
+   99.17", or that the job has the highest middle number there and counts 100);
+4. the sum that gives the Score, ending in the very number the list shows, with "That is the ... under Score in the
+   list above";
+5. the sum that gives the aDPS, with "Rounded, that is the ... under aDPS in the list above";
+6. the job's place among all jobs and in its role.
+
+After the steps: what "parse", "aDPS", the other three measures and "middle" mean (the measures as FF Logs' own guide
+defines them, read 2026-12-05), and four things to know (fewer than 100 parses, a boss without a parse of the job,
+rounded numbers, no names kept). Amounts are shown with one decimal here, so that a sum checked on a calculator comes
+out; where the rounded parts of a sum still give another result than the one shown, a line under the sum says what
+they give by hand and that the plugin adds the unrounded ones. The words are in `Ranks/RanksExplain.cs`, the drawing in
+`DrawRanksHow`.
+
+For this a reading keeps what its scores were made of: `Bosses` in `job-ranks.json`, per boss and job the count of
+parses, the highest and the lowest amount, the two around the middle and the middle (`Fflogs.Detail`). Amounts only,
+as before. The part is optional and can only cost the explanation, never the list: a file by hand has none, an older
+build reads a file with it and ignores it, and a part that is damaged (a number missing, out of order or of the wrong
+kind, a boss without jobs, a middle that is not halfway between the two around it, a job twice on a boss) is dropped
+when the file is read (`LenientBosses`, `JobRanks.FromJson`). Without the part, or with one that names none of the
+list's jobs, the card shows a made-up example and says so, with where real numbers come from: "Refresh" with a key, a
+reading the plugin makes itself without one. Numbers by boss that do not give the list's score or aDPS (a file put
+together from two readings) get a warning under the sum. With one boss counted there is no sum: the sentence gives the
+boss's number, and where that reads otherwise alone (a score exactly on a half), the unrounded number and what the
+list rounds it to.
+
+Tested (`RanksExplainTests.cs`): hand-worked lists; in 300 random sets of leaderboards every job's numbers by boss give
+the score and the aDPS of the list through the file, and the two sums end in the numbers the list shows; the sentences
+for one parse, two, an odd and an even count, the best job, a job level with it and a boss without a parse; 29 kinds
+of damage to the part; the by-hand line, also worked out apart from the code's own arithmetic in the random run; a
+score and a damage exactly on a half; the made-up example. 62 deliberate breaks of the code were run against the tests
+on a copy and each fails one now (eight did not at first and got a test). Two independent reviews: the first found a
+blocker (a part of the wrong kind took the list down) and rounding that could show two numbers for one, the second
+none; the points of both are in. Checked against FF Logs on 2026-12-05 with one real reading by this code outside the game: 21 jobs on 5 bosses, 100
+parses each, every job's numbers by boss gave the score and the aDPS the game's own file of an hour before held, and
+that reading was then put in place as the file. Not seen in the game when this was written: the card itself.
+
 **The info bar entry.** `D:VPR|BLM, T:DRK|PLD, H:SGE|WHM`: for DPS, tanks and healers the best job, then the second.
 The other style drops the letters and colours each pair by its role, red for DPS, blue for tanks and green for healers
 (UIColor rows 539, 526 and 570, each one colour on every theme): `VPR|BLM DRK|PLD SGE|WHM`, eight characters shorter.

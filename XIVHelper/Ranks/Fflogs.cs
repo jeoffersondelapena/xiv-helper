@@ -36,6 +36,8 @@ public static class Fflogs
     public const int KeyLength = 16;
     // application points beyond the reads: the opening question and each request's own charge
     public const int SparePoints = 10;
+    // a leaderboard's first page
+    public const int ListSize = 100;
 
     private const string Rate = "rateLimitData { limitPerHour pointsSpentThisHour pointsResetIn databaseLimitPerHour databasePointsSpentThisHour }";
 
@@ -229,6 +231,34 @@ public static class Fflogs
         return sorted.Count % 2 == 1 ? sorted[half] : (sorted[half - 1] + sorted[half]) / 2;
     }
 
+    /// <summary>What <see cref="Combine"/> made the scores of, boss by boss, for the page's explanation.</summary>
+    public static List<BossParses> Detail(IReadOnlyList<FflogsJob> jobs, IReadOnlyList<FflogsBossRanks> bosses)
+    {
+        var detail = new List<BossParses>();
+        foreach (var boss in bosses)
+        {
+            var listed = new List<JobOnBoss>();
+            foreach (var job in jobs)
+            {
+                if (!boss.Amounts.TryGetValue(job.Slug, out var amounts) || amounts.Count == 0) continue;
+                var sorted = amounts.OrderBy(value => value).ToList();
+                var half = sorted.Count / 2;
+                listed.Add(new JobOnBoss
+                {
+                    Job = job.Name,
+                    Parses = sorted.Count,
+                    Best = sorted[^1],
+                    Last = sorted[0],
+                    Upper = sorted[half],
+                    Lower = sorted.Count % 2 == 1 ? sorted[half] : sorted[half - 1],
+                    Middle = Middle(sorted),
+                });
+            }
+            if (listed.Count > 0) detail.Add(new BossParses { Boss = boss.Boss.Name, Jobs = listed });
+        }
+        return detail;
+    }
+
     public static int Counted(IReadOnlyList<FflogsBossRanks> bosses) => bosses.Count(boss => boss.Amounts.Values.Any(listed => listed.Count > 0));
 
     /// <summary>Why the allowance does not cover so many leaderboard reads, or null when it does.</summary>
@@ -263,14 +293,15 @@ public static class Fflogs
     private static string Whole(double value) => Math.Floor(value).ToString("0", CultureInfo.InvariantCulture);
 
     /// <summary>The reading as the plugin's file carries it.</summary>
-    public static RanksFile Reading(FflogsTier tier, List<JobScore> jobs, int bosses, DateTime read) => new()
+    public static RanksFile Reading(FflogsTier tier, List<JobScore> jobs, int bosses, DateTime read, List<BossParses>? detail = null) => new()
     {
         // the site's own address for "Rank by aDPS"
         Source = $"https://www.fflogs.com/zone/rankings/{tier.Zone.ToString(CultureInfo.InvariantCulture)}?metric=dps&dpstype=pdps",
         Title = tier.Name,
-        View = string.Join(", ", new[] { "aDPS", tier.PartitionName, $"each job's 100 best parses on {bosses} boss{(bosses == 1 ? "" : "es")}" }.Where(part => part.Length > 0)),
+        View = string.Join(", ", new[] { "aDPS", tier.PartitionName, $"each job's {ListSize} best parses on {bosses} boss{(bosses == 1 ? "" : "es")}" }.Where(part => part.Length > 0)),
         Read = read,
         Jobs = jobs,
+        Bosses = detail is { Count: > 0 } ? detail : null,
     };
 
     public static string Clip(string? text)

@@ -32,6 +32,25 @@ public sealed record JobScore
     public double? Dps { get; init; }
 }
 
+/// <summary>One job's listed parses on one boss, as amounts only. The two around the middle are one amount when
+/// the count is odd.</summary>
+public sealed record JobOnBoss
+{
+    public string Job { get; init; } = "";
+    public int Parses { get; init; }
+    public double Best { get; init; }
+    public double Last { get; init; }
+    public double Upper { get; init; }
+    public double Lower { get; init; }
+    public double Middle { get; init; }
+}
+
+public sealed record BossParses
+{
+    public string Boss { get; init; } = "";
+    public List<JobOnBoss> Jobs { get; init; } = new();
+}
+
 /// <summary>One reading of FF Logs: made by the plugin through the API, or by hand from a statistics page.</summary>
 public sealed record RanksFile
 {
@@ -42,6 +61,29 @@ public sealed record RanksFile
     public string View { get; init; } = "";
     public DateTime Read { get; init; }
     public List<JobScore> Jobs { get; init; } = new();
+    // what the scores were made of, for the page's explanation; a reading by hand has none
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    [JsonConverter(typeof(LenientBosses))]
+    public List<BossParses>? Bosses { get; init; }
+}
+
+// a part that cannot be read costs the explanation, not the list
+internal sealed class LenientBosses : JsonConverter<List<BossParses>?>
+{
+    public override List<BossParses>? Read(ref Utf8JsonReader reader, Type type, JsonSerializerOptions options)
+    {
+        using var part = JsonDocument.ParseValue(ref reader);
+        try
+        {
+            return part.RootElement.Deserialize<List<BossParses>>();
+        }
+        catch (Exception ex) when (ex is JsonException or NotSupportedException or InvalidOperationException)
+        {
+            return null;
+        }
+    }
+
+    public override void Write(Utf8JsonWriter writer, List<BossParses>? value, JsonSerializerOptions options) => JsonSerializer.Serialize(writer, value, options);
 }
 
 /// <summary>A job's place among all jobs and among those of its role. A job the game does not list has no role
@@ -83,7 +125,29 @@ public static class JobRanks
         if (file is null) return (null, "the file is empty");
         if (file.Version != FormatVersion) return (null, $"it is format {file.Version}, this build reads {FormatVersion}");
         if (Fault(file) is { } fault) return (null, fault);
-        return (file with { Source = file.Source?.Trim() ?? "", Title = file.Title?.Trim() ?? "", View = file.View?.Trim() ?? "" }, null);
+        return (file with { Source = file.Source?.Trim() ?? "", Title = file.Title?.Trim() ?? "", View = file.View?.Trim() ?? "", Bosses = Sound(file.Bosses) }, null);
+    }
+
+    // the explanation's numbers are an extra: a broken one costs the explanation, not the list
+    private static List<BossParses>? Sound(List<BossParses>? bosses)
+    {
+        if (bosses is null || bosses.Count == 0) return null;
+        foreach (var boss in bosses)
+        {
+            if (boss is null || string.IsNullOrWhiteSpace(boss.Boss) || boss.Jobs is null || boss.Jobs.Count == 0) return null;
+            foreach (var job in boss.Jobs)
+            {
+                if (job is null || string.IsNullOrWhiteSpace(job.Job) || job.Parses < 1) return null;
+                var amounts = new[] { job.Best, job.Last, job.Upper, job.Lower, job.Middle };
+                if (amounts.Any(amount => !double.IsFinite(amount) || amount <= 0)) return null;
+                if (job.Best < job.Upper || job.Upper < job.Lower || job.Lower < job.Last || job.Middle > job.Upper || job.Middle < job.Lower) return null;
+                // the sentences do sums with these: the middle is halfway between the two around it
+                if (Math.Abs(job.Middle - (job.Upper + job.Lower) / 2) > 1e-9 * job.Middle) return null;
+                if (job.Parses % 2 == 1 && job.Upper != job.Lower || job.Parses == 1 && (job.Best != job.Middle || job.Last != job.Middle)) return null;
+            }
+            if (boss.Jobs.Select(job => Key(job.Job)).Distinct().Count() != boss.Jobs.Count) return null;
+        }
+        return bosses;
     }
 
     /// <summary>Why a reading cannot be used, or null.</summary>

@@ -272,6 +272,13 @@ public sealed class RanksRefresherTests : IDisposable
                 if (job.Dps is { } dps) Assert.Equal(dps, row.Dps!.Value, 0.051);
             }
             evens += ranked.All(job => job.Dps is not null) ? 1 : 0;
+            // the explanation is made of the same reading: every job's numbers by boss give the score the list shows
+            foreach (var row in reader.Rows)
+            {
+                var explained = RanksExplain.For(reader.Reading!, row.Name);
+                Assert.True(explained is { AddsUp: true }, $"{row.Name} in round {round}");
+                Assert.Equal(row.Score, explained!.Score, 0.0051);
+            }
             Assert.Equal(("Test Tier (Savage)", "aDPS, Standard Comps (7.5), each job's 100 best parses on 3 bosses", now.ToUniversalTime()),
                 (reader.Reading!.Title, reader.Reading.View, reader.Reading.Read.ToUniversalTime()));
             // one question a boss, after the opening one
@@ -299,6 +306,11 @@ public sealed class RanksRefresherTests : IDisposable
         Assert.Equal(new[] { ("Black Mage", 100.0, (double?)70.0), ("Viper", 88.89, 60.0), ("Sage", 56.11, 32.5) }, reader.Rows.Select(row => (row.Name, row.Score, row.Dps)));
         Assert.Equal("D:BLM|VPR, H:SGE", Bar());
         Assert.Equal("aDPS, Standard Comps (7.5), each job's 100 best parses on 2 bosses", reader.Reading!.View);
+        // the file says what the scores were made of; the boss nobody is listed on is no part of it
+        Assert.Equal(2, reader.Reading.Bosses!.Count);
+        var viper = RanksExplain.For(reader.Reading, "Viper")!;
+        Assert.Equal("(77.78 + 100.00) ÷ 2 = 88.89", RanksExplain.ScoreSum(viper));
+        Assert.Equal("(70.0 + 50.0) ÷ 2 = 60.0", RanksExplain.DpsSum(viper));
     }
 
     [Fact]
