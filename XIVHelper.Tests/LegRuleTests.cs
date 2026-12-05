@@ -1191,6 +1191,155 @@ public partial class LegRuleTests
         }
     }
 
+    // the four choices of WithLone: "Unchanged", "Plain", "x1.5", "x10"
+    private static LegRule At(IReadOnlyList<SetupTemplate> rows, LegRule rule, string label)
+        => LegRules.Remembering(rule, LegRules.SetList(rows, rule).Sets.Single(set => set.Label == label).Rule, rows);
+
+    private static string? Arrow(IReadOnlyList<SetupTemplate> rows, LegRule rule, int by)
+    {
+        var (sets, chosen) = LegRules.SetList(rows, rule);
+        return LegRules.Step(sets, chosen, by, rule) is { } next ? sets.Single(set => LegRules.Same(set.Rule, next)).Label : null;
+    }
+
+    [Fact]
+    public void With_sets_marked_one_arrow_goes_round_them_all_and_only_them()
+    {
+        var rows = WithLone();
+        var rule = LegRules.Marking(LegRules.Marking(Pair(700), "Plain"), "x10");
+        Assert.Equal(new[] { 1, 3 }, LegRules.MarkedPlaces(LegRules.SetList(rows, rule).Sets, rule));
+        // from a marked set: to the other one, and round again with the same arrow
+        Assert.Equal("x10", Arrow(rows, rule, 1));
+        Assert.Equal("x10", Arrow(rows, rule, -1));
+        var far = At(rows, rule, "x10");
+        Assert.Equal("Plain", Arrow(rows, far, 1));
+        Assert.Equal("Plain", Arrow(rows, far, -1));
+        // from a set without a mark: to the nearest marked one that way, round the ends
+        var between = At(rows, rule, "x1.5");
+        Assert.Equal(("x10", "Plain"), (Arrow(rows, between, 1), Arrow(rows, between, -1)));
+        var first = At(rows, rule, "Unchanged");
+        Assert.Equal(("Plain", "x10"), (Arrow(rows, first, 1), Arrow(rows, first, -1)));
+        // three marked: one arrow passes through all three and never through the fourth
+        var three = LegRules.Marking(rule, "Unchanged");
+        var seen = new List<string>();
+        for (var press = 0; press < 7; press++)
+        {
+            var label = Arrow(rows, three, 1)!;
+            seen.Add(label);
+            three = At(rows, three, label);
+        }
+        Assert.Equal(new[] { "x10", "Unchanged", "Plain", "x10", "Unchanged", "Plain", "x10" }, seen);
+        var back = new List<string>();
+        for (var press = 0; press < 4; press++)
+        {
+            var label = Arrow(rows, three, -1)!;
+            back.Add(label);
+            three = At(rows, three, label);
+        }
+        Assert.Equal(new[] { "Plain", "Unchanged", "x10", "Plain" }, back);
+    }
+
+    [Fact]
+    public void One_marked_set_takes_both_arrows_and_leaves_none_once_it_is_in_use()
+    {
+        var rows = WithLone();
+        var rule = LegRules.Marking(Pair(700), "x1.5");
+        Assert.Equal(("x1.5", "x1.5"), (Arrow(rows, rule, 1), Arrow(rows, rule, -1)));
+        var there = At(rows, rule, "x1.5");
+        Assert.Equal((null, null), (Arrow(rows, there, 1), Arrow(rows, there, -1)));
+        // without a mark the arrows are as they were: one step, and a stop at the ends
+        var plain = LegRules.Marking(there, "x1.5");
+        Assert.Empty(plain.Marked);
+        Assert.Equal(("x10", "Plain"), (Arrow(rows, plain, 1), Arrow(rows, plain, -1)));
+        Assert.Null(Arrow(rows, At(rows, plain, "x10"), 1));
+        Assert.Null(Arrow(rows, At(rows, plain, "Unchanged"), -1));
+        // templates that are none of the choices have nowhere to step from, marked sets or not
+        var (sets, _) = LegRules.SetList(rows, rule);
+        Assert.Null(LegRules.Step(sets, -1, 1, rule));
+        Assert.Null(LegRules.Step(new List<LegSet>(), -1, 1, rule));
+    }
+
+    [Fact]
+    public void A_mark_goes_by_the_sets_label_whatever_its_case_and_is_kept_in_the_file()
+    {
+        var rule = LegRules.Marking(Pair(700), "x1.5");
+        Assert.Equal(new[] { "x1.5" }, rule.Marked);
+        Assert.True(LegRules.IsMarked(rule, " X1.5 "));
+        Assert.False(LegRules.IsMarked(rule, "x10"));
+        // a second press on the same set takes the mark off, however the label is spelled
+        Assert.Empty(LegRules.Marking(rule, "X1.5").Marked);
+        var two = LegRules.Marking(rule, "Plain");
+        Assert.Equal(new[] { "x1.5", "Plain" }, two.Marked);
+        var (read, error) = LegRules.FromJson(LegRules.ToJson(two));
+        Assert.Null(error);
+        Assert.Equal(new[] { "x1.5", "Plain" }, read!.Marked);
+        // a file from before the marks, and one a hand has been at
+        Assert.Empty(LegRules.FromJson(LegRules.ToJson(Pair(700)).Replace("\"Marked\": [],", "")).Rule!.Marked);
+        var odd = LegRules.ToJson(Pair(700)).Replace("\"Marked\": []", "\"Marked\": [\" x10 \", \"X10\", \"\", null, \"Plain\"]");
+        Assert.Equal(new[] { "x10", "Plain" }, LegRules.FromJson(odd).Rule!.Marked);
+        Assert.Empty(LegRules.FromJson(LegRules.ToJson(Pair(700)).Replace("\"Marked\": []", "\"Marked\": null")).Rule!.Marked);
+        Assert.Contains("; arrows keep to the sets x1.5, Plain", LegRules.LoadedTrace(two));
+        Assert.DoesNotContain("arrows keep", LegRules.LoadedTrace(Pair(700)));
+    }
+
+    [Fact]
+    public void A_mark_changes_nothing_but_the_arrows_and_stays_through_every_other_press()
+    {
+        var rows = WithLone();
+        var plain = LegRules.Remembering(null, Pair(700), rows);
+        var rule = LegRules.Remembering(plain, LegRules.Marking(plain, "x10"), rows);
+        // the same rule to the profile and to a saved setup
+        Assert.True(LegRules.Same(plain, rule));
+        Assert.Empty(LegRules.Changes(plain, rule));
+        Assert.Equal((plain.Template, plain.Listed, plain.FamilyTemplate, plain.FamilyListed), (rule.Template, rule.Listed, rule.FamilyTemplate, rule.FamilyListed));
+        Assert.Equal(Labels(rows, plain), Labels(rows, rule));
+        // a set press, the way back, the switch, the gear list and a pick in the dropdowns all keep it
+        var moved = At(rows, rule, "x1.5");
+        Assert.Equal(new[] { "x10" }, moved.Marked);
+        Assert.Equal(new[] { "x10" }, LegRules.Remembering(moved, LegRules.Back(rows, moved)!, rows).Marked);
+        Assert.Equal(new[] { "x10" }, LegRules.Remembering(moved, moved with { On = false }, rows).Marked);
+        Assert.Equal(new[] { "x10" }, LegRules.With(moved, 702).Marked);
+        Assert.Equal(new[] { "x10" }, LegRules.Without(LegRules.Moved(LegRules.With(moved, 702), 702, -1), 700).Marked);
+        Assert.Equal(new[] { "x10" }, LegRules.Remembering(moved, LegRules.Picked(moved, Profile, Strong), rows).Marked);
+        Assert.Equal(new[] { "x10" }, LegRules.Remembering(moved, moved with { Listed = "" }, rows).Marked);
+        Assert.Equal(new[] { "x10" }, LegRules.Remembering(moved, moved, rows, named: true).Marked);
+        // also in a rule moved to another profile and back: there the labels just meet no set
+        var away = LegRules.Picked(moved, "12345678-1234-1234-1234-123456789abc", Strong);
+        Assert.Equal(new[] { "x10" }, away.Marked);
+        Assert.Equal(new[] { "x10" }, LegRules.Picked(away, Profile, Strong).Marked);
+        Assert.Empty(LegRules.Picked(null, Profile, Strong).Marked);
+    }
+
+    [Fact]
+    public void A_mark_whose_set_is_gone_is_passed_over_and_counts_again_when_the_set_is_back()
+    {
+        var rows = WithLone();
+        var rule = LegRules.Marking(LegRules.Marking(Pair(700), "x10"), "x77");
+        var (sets, chosen) = LegRules.SetList(rows, rule);
+        Assert.Equal(new[] { 3 }, LegRules.MarkedPlaces(sets, rule));
+        Assert.Equal("x10", Arrow(rows, rule, 1));
+        // the x10 templates leave the profile: no marked set is left, so the arrows step through all again
+        var without = rows.Where(row => !row.Name.EndsWith("(x10)")).ToList();
+        Assert.Equal(new[] { "Unchanged", "Plain", "x1.5" }, Labels(without, rule));
+        Assert.Empty(LegRules.MarkedPlaces(LegRules.SetList(without, rule).Sets, rule));
+        Assert.Equal(("x1.5", "Unchanged"), (Arrow(without, rule, 1), Arrow(without, rule, -1)));
+        // a mark made meanwhile leaves the others in the file
+        var more = LegRules.Marking(rule, "Plain");
+        Assert.Equal(new[] { "x10", "x77", "Plain" }, more.Marked);
+        Assert.Equal("x10", Arrow(rows, At(rows, more, "Plain"), 1));
+    }
+
+    [Fact]
+    public void The_window_says_what_a_press_a_right_click_and_the_arrows_do()
+    {
+        Assert.Contains("The arrows step through the sets. Right-click a set to mark it", LegRules.SetsHint(0));
+        Assert.Contains("The arrows keep to the one marked set, the one with the star, and rest while it is in use.", LegRules.SetsHint(1));
+        Assert.Contains("The arrows go round the 3 marked sets", LegRules.SetsHint(3));
+        foreach (var marked in new[] { 0, 1, 3 }) Assert.StartsWith("One press puts both templates of a set in place.", LegRules.SetsHint(marked));
+        Assert.Equal(("One choice down the list", "One choice up the list"), (LegRules.StepTip(-1, 0), LegRules.StepTip(1, 0)));
+        Assert.Equal(("To the marked set", "To the marked set"), (LegRules.StepTip(-1, 1), LegRules.StepTip(1, 1)));
+        Assert.Equal(("The marked set before this one", "The marked set after this one"), (LegRules.StepTip(-1, 2), LegRules.StepTip(1, 2)));
+    }
+
     [Fact]
     public void The_arrows_step_one_choice_and_stop_at_either_end()
     {

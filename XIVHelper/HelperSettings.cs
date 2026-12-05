@@ -16,58 +16,6 @@ public sealed record HelperSettings
     /// <summary>On, the RSR button leaves the targets to the player in Frontline on tanks, melee and Red Mage; off, as by
     /// default, RSR picks them there on every job.</summary>
     public bool FrontlineByJob { get; init; }
-    /// <summary>Off, none of the plugin's entries is on the server info bar, whatever its own switch says.</summary>
-    public bool InfoBar { get; init; } = true;
-}
-
-/// <summary>The one switch over every entry this plugin puts on the server info bar.</summary>
-public static class BarSwitch
-{
-    public const string Usage = "/helper bar flips XIV Helper's info bar entries; /helper bar on and /helper bar off set them.";
-
-    /// <summary>For a page whose own switch asks for an entry that this one keeps off.</summary>
-    public const string OffNote = "All of XIV Helper's info bar entries are switched off. The switch at the foot of the sidebar, or /helper bar, turns them back on.";
-
-    /// <summary>The state "/helper bar" with these words asks for; null for words it does not know.</summary>
-    public static bool? Wanted(string words, bool now) => words.Trim().ToLowerInvariant() switch
-    {
-        "" => !now,
-        "on" => true,
-        "off" => false,
-        _ => null,
-    };
-
-    public static string Chip(bool on) => on ? "Bar entries: on" : "Bar entries: off";
-
-    public static string Tooltip(bool on) => on
-        ? "XIV Helper's entries on the server info bar are on. A press hides them all, as /helper bar does."
-        : "XIV Helper's entries on the server info bar are all hidden. A press shows them again, as /helper bar does.";
-
-    public static string Said(bool on) => on
-        ? "info bar entries on: each shows again under its own rule."
-        : "info bar entries off: nothing of XIV Helper is on the server info bar until /helper bar, or the switch at the foot of its window's sidebar, turns them back on.";
-
-    public static string Log(bool on) => $"info bar entries {(on ? "on" : "off")}";
-
-    /// <summary>Whether the job rankings' entry may show: its own switch, under the one above all.</summary>
-    public static bool Ranks(HelperSettings settings) => settings.InfoBar && settings.RanksInBar;
-
-    /// <summary>"/helper bar" with its words, carried out on the settings; what to say in chat.</summary>
-    public static string Run(SettingsStore store, string words)
-    {
-        // the other game window may have set it within the seconds between two looks at the file
-        store.Refresh();
-        if (Wanted(words, store.Current.InfoBar) is not { } on) return Usage;
-        store.Change(current => current with { InfoBar = on }, Log(on));
-        return Said(store.Current.InfoBar) + (store.Error is { } error ? $" But {error}." : "");
-    }
-
-    /// <summary>A press on the switch in the window: the opposite of what the window shows.</summary>
-    public static void Press(SettingsStore store)
-    {
-        var on = !store.Current.InfoBar;
-        store.Change(current => current with { InfoBar = on }, Log(on));
-    }
 }
 
 public sealed record PageInfo(string Id, string Label, string Section);
@@ -393,7 +341,7 @@ public sealed class SettingsStore
         // a file that stays unreadable is read every few seconds and said once
         if (Error is null)
             diag?.Invoke($"settings: pages {string.Join(", ", PageOrder)}; ranks in the bar {(Current.RanksInBar ? "on" : "off")}, {Current.RanksBar}; "
-                         + $"Frontline targets by job {(Current.FrontlineByJob ? "on" : "off")}; info bar entries {(Current.InfoBar ? "on" : "off")} ({why})");
+                         + $"Frontline targets by job {(Current.FrontlineByJob ? "on" : "off")} ({why})");
         else if (Error != saidError) diag?.Invoke($"settings: {Error} ({why})");
         saidError = Error;
     }

@@ -486,4 +486,91 @@ public partial class LegRuleTests
         Assert.Contains(seen, state => state.Contains("|(Short with hips, Short)|"));
         Assert.True(held > 20 && renamed > 20 && late > 200 && seen.Count > 200, $"{held} holds, {renamed} renames, {late} late looks, {seen.Count} states");
     }
+
+    [Fact]
+    public void Through_a_long_run_of_marks_arrows_and_presses_the_arrows_land_on_marked_sets_and_the_marks_stay_as_set()
+    {
+        var random = new Random(20261205);
+        var game = new Game(KeptWithOthers(), Set(0));
+        var ids = KeptWithOthers().ConvertAll(row => row.Id);
+        // the marks as the player set them, by label
+        var marks = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var (onMarked, plainSteps, flips, noWay, still) = (0, 0, 0, 0, 0);
+        for (var step = 0; step < 4000; step++)
+        {
+            var (sets, chosen) = LegRules.SetList(game.Rows(), game.Rule);
+            var look = random.Next(4) != 0;
+            switch (random.Next(9))
+            {
+                case 0:
+                case 1:
+                    // a right-click on a chip
+                    var label = sets[random.Next(sets.Count)].Label;
+                    var shown = game.Shown();
+                    // rows still waiting for a look from an earlier press are not this press's doing
+                    var settled = game.Looked;
+                    var ticked = game.Ticked();
+                    game.Press(LegRules.Marking(game.Rule, label), look: look);
+                    if (!marks.Remove(label)) marks.Add(label);
+                    flips++;
+                    // a mark moves no template
+                    Assert.Equal(shown, game.Shown());
+                    if (settled)
+                    {
+                        Assert.Equal(ticked, game.Ticked());
+                        still++;
+                    }
+                    break;
+                case 2:
+                case 3:
+                case 4:
+                    var by = random.Next(2) == 0 ? -1 : 1;
+                    var places = Enumerable.Range(0, sets.Count).Where(at => marks.Contains(sets[at].Label)).ToList();
+                    Assert.Equal(places, LegRules.MarkedPlaces(sets, game.Rule));
+                    if (LegRules.Step(sets, chosen, by, game.Rule) is not { } stepped)
+                    {
+                        // nowhere to go: no place in the list, an end of it, or the only marked set is the one in use
+                        Assert.True(chosen < 0 || (places.Count == 0 ? chosen + by < 0 || chosen + by >= sets.Count : places.SequenceEqual(new[] { chosen })),
+                            $"no step from {chosen} by {by} with marks at {string.Join(",", places)} at step {step}");
+                        noWay++;
+                        break;
+                    }
+                    game.Press(stepped, look: look);
+                    var landed = LegRules.SetList(game.Rows(), game.Rule).Chosen;
+                    if (places.Count == 0)
+                    {
+                        Assert.Equal(chosen + by, landed);
+                        plainSteps++;
+                    }
+                    else
+                    {
+                        // the nearest marked set that way, round the ends
+                        var expected = Enumerable.Range(1, sets.Count - 1).Select(n => ((chosen + by * n) % sets.Count + sets.Count) % sets.Count).First(places.Contains);
+                        Assert.Equal(expected, landed);
+                        onMarked++;
+                    }
+                    break;
+                case 5:
+                    game.Press(sets[random.Next(sets.Count)].Rule, look: look);
+                    break;
+                case 6:
+                    if (LegRules.Back(game.Rows(), game.Rule) is { } back) game.Press(back, look: look);
+                    break;
+                case 7:
+                    if (random.Next(3) == 0) game.Press(LegRules.Picked(game.Rule, Profile, ids[random.Next(ids.Count)]), look: look);
+                    else game.Wear(!game.Shaped);
+                    break;
+                default:
+                    game.Press(game.Rule with { On = !game.Rule.On }, look: look);
+                    break;
+            }
+            // whatever was pressed, the marks are the ones the player set
+            Assert.True(marks.SetEquals(game.Rule.Marked), $"marks {string.Join(",", game.Rule.Marked)} at step {step}, set {string.Join(",", marks)}");
+            if (game.Looked) game.Exact();
+            Assert.Equal((game.Rule.Template, game.Rule.Listed), game.Shown());
+        }
+        // coverage of the run itself
+        Assert.True(onMarked > 300 && plainSteps > 20 && flips > 500 && noWay > 20 && still > 300,
+            $"{onMarked} steps on marks, {plainSteps} plain, {flips} flips, {noWay} dead ends, {still} marks on a settled profile");
+    }
 }

@@ -6,78 +6,113 @@ namespace XIVHelper.Tests;
 
 public sealed class BarSwitchTests : IDisposable
 {
+    private const ulong First = 0x0040000000001111;
+    private const ulong Second = 0x0040000000002222;
+    private const ulong Third = 0x0040000000003333;
+
     private readonly string folder = Path.Combine(Path.GetTempPath(), "xivhelper-bar-" + Guid.NewGuid().ToString("N"));
     private readonly DateTime start = new(2026, 12, 5, 10, 0, 0, DateTimeKind.Utc);
-    private int writes;
-
-    private string FilePath => Path.Combine(folder, SettingsFile.FileName);
+    private readonly List<string> said = new();
 
     public void Dispose()
     {
-        if (Directory.Exists(folder)) Directory.Delete(folder, true);
+        if (Directory.Exists(folder))
+        {
+            File.SetUnixFileMode(folder, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+            Directory.Delete(folder, true);
+        }
     }
 
-    // a time of its own for each write, whatever the disk makes of two quick ones
-    private void Stamp() => File.SetLastWriteTimeUtc(FilePath, start.AddSeconds(++writes));
+    private string FileOf(ulong character) => Path.Combine(folder, CharacterFile.FileName(character));
 
-    // "/helper bar" with its words, by the plugin's own call; what it says in chat
-    private string Command(SettingsStore store, string words)
+    // a game window with this character in the game
+    private CharacterStore Window(ulong character)
     {
-        var said = BarSwitch.Run(store, words);
-        if (File.Exists(FilePath)) Stamp();
-        return said;
+        var store = new CharacterStore(folder, said.Add);
+        store.Follow(character, start);
+        return store;
     }
 
-    // a press on the switch at the foot of the sidebar, by the window's own call
-    private void Press(SettingsStore store)
-    {
-        BarSwitch.Press(store);
-        if (File.Exists(FilePath)) Stamp();
-    }
-
-    // which of the plugin's two entries are on the bar, for a character with a saved setup
-    private static (bool Setup, bool Ranks) OnBar(SettingsStore store, SetupVerdict verdict = SetupVerdict.Ok)
-        => (SetupWatch.OnBar(verdict, store.Current.InfoBar), BarSwitch.Ranks(store.Current));
+    // which of the plugin's two entries are on the bar, for a character with a saved setup and the rankings' own switch as given
+    private static (bool Setup, bool Ranks) OnBar(CharacterStore store, bool ranksInBar = true, SetupVerdict verdict = SetupVerdict.Ok)
+        => (SetupWatch.OnBar(verdict, store.BarOn), BarSwitch.Ranks(store.BarOn, new HelperSettings { RanksInBar = ranksInBar }));
 
     [Fact]
-    public void The_entries_are_on_until_the_switch_is_set_and_an_older_file_keeps_them_on()
+    public void The_entries_are_on_for_a_character_until_its_switch_is_set()
     {
-        Assert.True(new HelperSettings().InfoBar);
-        var (old, error) = SettingsFile.FromJson("{ \"Version\": 1, \"Pages\": [\"legs\"], \"RanksInBar\": true, \"RanksBar\": \"Colours\", \"FrontlineByJob\": true }");
+        var store = Window(First);
+        Assert.True(store.Current.InfoBar);
+        Assert.Equal((true, true), OnBar(store));
+        Assert.False(File.Exists(FileOf(First)));
+        Assert.Null(store.Error);
+        // the shared settings no longer hold it: a file from the day they did is read without it
+        var (shared, error) = SettingsFile.FromJson("{ \"Version\": 1, \"RanksInBar\": true, \"RanksBar\": \"Colours\", \"InfoBar\": false }");
         Assert.Null(error);
-        Assert.True(old!.InfoBar);
-        var store = new SettingsStore(FilePath);
-        Assert.Equal((true, true), OnBar(store));
-        // a file that cannot be read is the default too
-        Directory.CreateDirectory(folder);
-        File.WriteAllText(FilePath, "no json");
-        Assert.True(new SettingsStore(FilePath).Current.InfoBar);
+        Assert.True(shared!.RanksInBar);
     }
 
     [Fact]
-    public void Off_takes_every_entry_from_the_bar_whatever_its_own_switch_says_and_on_brings_them_back()
+    public void Off_takes_every_entry_from_the_bar_for_that_character_alone_and_is_kept()
     {
-        var store = new SettingsStore(FilePath);
-        Assert.Equal((true, true), OnBar(store));
-        Press(store);
-        Assert.Equal((false, false), OnBar(store));
+        var mine = Window(First);
+        var other = Window(Second);
+        BarSwitch.Press(mine);
+        Assert.Equal((false, false), OnBar(mine));
         foreach (var verdict in new[] { SetupVerdict.Ok, SetupVerdict.Changed, SetupVerdict.Unknown, SetupVerdict.Checking, SetupVerdict.Hidden })
-            Assert.False(OnBar(store, verdict).Setup);
-        // the job rankings' own switch changes nothing while the one above all is off
-        store.Change(current => current with { RanksInBar = false }, "ranks off");
-        Assert.False(OnBar(store).Ranks);
-        store.Change(current => current with { RanksInBar = true }, "ranks on");
-        Assert.False(OnBar(store).Ranks);
-        Press(store);
+            Assert.False(OnBar(mine, verdict: verdict).Setup);
+        // the other character, in the other game window, keeps its entries
+        other.Follow(Second, start.AddHours(1));
+        Assert.Equal((true, true), OnBar(other));
+        Assert.False(File.Exists(FileOf(Second)));
+        // the rankings' own switch changes nothing while the one above all is off
+        Assert.False(OnBar(mine, ranksInBar: false).Ranks);
+        Assert.False(OnBar(mine, ranksInBar: true).Ranks);
+        // kept: the game started again, the same character logged in
+        Assert.Equal((false, false), OnBar(Window(First)));
+        Assert.Equal((true, true), OnBar(Window(Second)));
+        BarSwitch.Press(mine);
+        Assert.Equal((true, true), OnBar(mine));
+        Assert.Equal((true, false), OnBar(mine, ranksInBar: false));
+        Assert.False(OnBar(mine, verdict: SetupVerdict.Hidden).Setup);
+        Assert.Equal((true, true), OnBar(Window(First)));
+    }
+
+    [Fact]
+    public void A_change_of_character_in_one_window_brings_that_characters_own_switch()
+    {
+        var store = Window(First);
+        var raised = 0;
+        store.Changed += () => raised++;
+        BarSwitch.Run(store, "off");
+        Assert.Equal(1, raised);
+        // logged out: nothing of the plugin shows, and there is nothing to switch
+        store.Follow(0, start.AddMinutes(1));
+        Assert.Equal(2, raised);
+        Assert.False(store.BarOn);
+        Assert.Equal((false, false), OnBar(store));
+        store.Follow(Second, start.AddMinutes(2));
         Assert.Equal((true, true), OnBar(store));
-        // on again, each entry is back under its own rule
-        store.Change(current => current with { RanksInBar = false }, "ranks off");
-        Assert.Equal((true, false), OnBar(store));
-        Assert.False(OnBar(store, SetupVerdict.Hidden).Setup);
-        // and it is kept: a window opened later starts with it
-        Press(store);
-        Assert.False(new SettingsStore(FilePath).Current.InfoBar);
-        Assert.False(new SettingsStore(FilePath).Current.RanksInBar);
+        store.Follow(Second, start.AddMinutes(3));
+        Assert.Equal(3, raised);
+        store.Follow(First, start.AddMinutes(4));
+        Assert.Equal((false, false), OnBar(store));
+        Assert.Equal(4, raised);
+    }
+
+    [Fact]
+    public void With_no_character_in_the_game_the_command_says_so_and_a_press_does_nothing()
+    {
+        var store = Window(0);
+        Assert.Equal(BarSwitch.NoCharacter, BarSwitch.Run(store, ""));
+        Assert.Equal(BarSwitch.NoCharacter, BarSwitch.Run(store, "off"));
+        BarSwitch.Press(store);
+        Assert.False(store.Change(current => current with { InfoBar = false }, "off"));
+        Assert.True(store.Current.InfoBar);
+        Assert.False(Directory.Exists(folder) && Directory.GetFiles(folder).Length > 0);
+        Assert.Contains("Log in on one", BarSwitch.Tooltip(true, character: false));
+        // the chip reads out no state it does not have
+        Assert.Equal("Bar entries", BarSwitch.Chip(true, character: false));
+        Assert.Equal("Bar entries", BarSwitch.Chip(false, character: false));
     }
 
     [Fact]
@@ -92,12 +127,15 @@ public sealed class BarSwitchTests : IDisposable
         }));
         var jobs = JobRanks.Table(new[] { new JobInfo("Viper", "VPR", JobRole.Dps), new JobInfo("Paladin", "PLD", JobRole.Tank), new JobInfo("Sage", "SGE", JobRole.Healer) });
         var reader = new RanksReader(ranks, jobs, null);
-        var store = new SettingsStore(FilePath);
-        Assert.NotNull(reader.Entry(BarSwitch.Ranks(store.Current), store.Current.RanksBar, DateTime.Now));
-        Press(store);
-        Assert.Null(reader.Entry(BarSwitch.Ranks(store.Current), store.Current.RanksBar, DateTime.Now));
-        Press(store);
-        Assert.NotNull(reader.Entry(BarSwitch.Ranks(store.Current), store.Current.RanksBar, DateTime.Now));
+        var settings = new HelperSettings();
+        var store = Window(First);
+        Assert.NotNull(reader.Entry(BarSwitch.Ranks(store.BarOn, settings), settings.RanksBar, DateTime.Now));
+        BarSwitch.Press(store);
+        Assert.Null(reader.Entry(BarSwitch.Ranks(store.BarOn, settings), settings.RanksBar, DateTime.Now));
+        BarSwitch.Press(store);
+        Assert.NotNull(reader.Entry(BarSwitch.Ranks(store.BarOn, settings), settings.RanksBar, DateTime.Now));
+        // and none for a window at the character list
+        Assert.Null(reader.Entry(BarSwitch.Ranks(Window(0).BarOn, settings), settings.RanksBar, DateTime.Now));
     }
 
     [Theory]
@@ -121,222 +159,233 @@ public sealed class BarSwitchTests : IDisposable
     {
         Assert.Null(BarSwitch.Wanted(words, true));
         Assert.Null(BarSwitch.Wanted(words, false));
-        var store = new SettingsStore(FilePath);
-        Assert.Equal(BarSwitch.Usage, Command(store, words));
+        var store = Window(First);
+        Assert.Equal(BarSwitch.Usage, BarSwitch.Run(store, words));
         Assert.True(store.Current.InfoBar);
+        Assert.False(File.Exists(FileOf(First)));
         Assert.Contains("/helper bar on", BarSwitch.Usage);
     }
 
     [Fact]
     public void The_command_says_what_it_came_to_and_a_second_one_puts_the_entries_back()
     {
-        var store = new SettingsStore(FilePath);
-        Assert.StartsWith("info bar entries off:", Command(store, ""));
+        var store = Window(First);
+        Assert.StartsWith("info bar entries off for this character:", BarSwitch.Run(store, ""));
         Assert.Equal((false, false), OnBar(store));
-        Assert.StartsWith("info bar entries on:", Command(store, ""));
+        Assert.Equal("info bar entries on for this character: each shows again under its own rule.", BarSwitch.Run(store, ""));
         Assert.Equal((true, true), OnBar(store));
-        Assert.StartsWith("info bar entries on:", Command(store, "on"));
-        Assert.StartsWith("info bar entries off:", Command(store, "off"));
-        Assert.StartsWith("info bar entries off:", Command(store, "off"));
+        Assert.StartsWith("info bar entries on for this character:", BarSwitch.Run(store, "on"));
+        Assert.StartsWith("info bar entries off for this character:", BarSwitch.Run(store, "off"));
+        Assert.StartsWith("info bar entries off for this character:", BarSwitch.Run(store, "off"));
         Assert.False(store.Current.InfoBar);
         // the words of the switch itself say which way a press goes
         Assert.Equal(("Bar entries: on", "Bar entries: off"), (BarSwitch.Chip(true), BarSwitch.Chip(false)));
-        Assert.Equal("info bar entries on: each shows again under its own rule.", BarSwitch.Said(true));
         Assert.Contains("A press hides them all", BarSwitch.Tooltip(true));
         Assert.Contains("A press shows them again", BarSwitch.Tooltip(false));
+        // every change is in the log, without the character's id
+        Assert.Contains("character: info bar entries off", said);
+        Assert.DoesNotContain(said, line => line.Contains("1111"));
     }
 
     [Fact]
-    public void A_flip_in_one_game_window_counts_from_what_the_other_one_last_set()
-    {
-        var first = new SettingsStore(FilePath);
-        var second = new SettingsStore(FilePath);
-        Assert.StartsWith("info bar entries off:", Command(first, ""));
-        // the second window has not looked at the file since: its flip still turns them on, not off again
-        Assert.True(second.Current.InfoBar);
-        Assert.StartsWith("info bar entries on:", Command(second, ""));
-        first.Follow(start.AddHours(1));
-        Assert.Equal((true, true), (first.Current.InfoBar, second.Current.InfoBar));
-        Assert.Equal((true, true), OnBar(first));
-    }
-
-    [Fact]
-    public void Whatever_is_pressed_or_typed_in_either_window_both_end_up_showing_what_the_last_one_asked_for()
+    public void Whatever_is_pressed_or_typed_each_character_keeps_its_own_switch_through_logins_and_restarts()
     {
         var random = new Random(20261205);
-        var stores = new[] { new SettingsStore(FilePath), new SettingsStore(FilePath) };
-        var (on, ranks, offs, behind) = (true, true, 0, 0);
-        for (var step = 0; step < 600; step++)
+        var ids = new[] { First, Second, Third };
+        // two game windows; a character is in one of them at most
+        var stores = new[] { Window(First), Window(Second) };
+        var on = ids.ToDictionary(id => id, _ => true);
+        var (offs, logins) = (0, 0);
+        for (var step = 0; step < 800; step++)
         {
-            var store = stores[random.Next(2)];
-            if (store.Current.InfoBar != on) behind++;
-            switch (random.Next(6))
+            var at = random.Next(2);
+            var store = stores[at];
+            var now = start.AddMinutes(step + 1);
+            switch (random.Next(8))
             {
                 case 0:
-                    // the command looks at the file first, so it flips what was last set in either window
-                    Command(store, "");
-                    on = !on;
+                    BarSwitch.Run(store, "");
+                    if (store.Character != 0) on[store.Character] = !on[store.Character];
                     break;
                 case 1:
-                    Command(store, "on");
-                    on = true;
+                    BarSwitch.Run(store, "on");
+                    if (store.Character != 0) on[store.Character] = true;
                     break;
                 case 2:
-                    Command(store, "off");
-                    on = false;
+                    BarSwitch.Run(store, "off");
+                    if (store.Character != 0) on[store.Character] = false;
                     break;
                 case 3:
-                    // a press goes by what this window shows, which may be behind the other one
-                    on = !store.Current.InfoBar;
-                    Press(store);
+                    BarSwitch.Press(store);
+                    if (store.Character != 0) on[store.Character] = !on[store.Character];
                     break;
                 case 4:
-                    ranks = !ranks;
-                    var wanted = ranks;
-                    store.Change(current => current with { RanksInBar = wanted }, "ranks");
-                    Stamp();
+                    Assert.Equal(store.Character == 0 ? BarSwitch.NoCharacter : BarSwitch.Usage, BarSwitch.Run(store, "sideways"));
+                    break;
+                case 5:
+                    store.Follow(0, now);
+                    break;
+                case 6:
+                    // another character than the other window's
+                    var free = ids.Where(id => id != stores[1 - at].Character).ToArray();
+                    store.Follow(free[random.Next(free.Length)], now);
+                    logins++;
                     break;
                 default:
-                    Assert.Equal(BarSwitch.Usage, Command(store, "sideways"));
+                    // the game window closed and opened again on the same character
+                    stores[at] = store = Window(store.Character);
                     break;
             }
-            if (!on) offs++;
-            // the window that acted shows it at once; the other one once it has looked at the file
-            Assert.Equal((on, on && ranks), OnBar(store));
-            Assert.Equal(BarSwitch.Chip(on), BarSwitch.Chip(store.Current.InfoBar));
             foreach (var each in stores)
             {
-                if (random.Next(3) > 0) continue;
-                each.Follow(start.AddHours(step + 1));
-                Assert.Equal((on, on && ranks), OnBar(each));
+                var wanted = each.Character != 0 && on[each.Character];
+                Assert.Equal(wanted, each.BarOn);
+                Assert.Equal((wanted, wanted), OnBar(each));
+                if (each.Character != 0) Assert.Equal(BarSwitch.Chip(on[each.Character]), BarSwitch.Chip(each.Current.InfoBar));
             }
+            offs += on.Values.Count(value => !value);
         }
-        foreach (var each in stores)
-        {
-            each.Follow(start.AddHours(1000));
-            Assert.Equal((on, on && ranks), OnBar(each));
-        }
-        Assert.InRange(offs, 100, 500);
-        // the run did meet windows that had not caught up
-        Assert.InRange(behind, 20, 600);
+        foreach (var id in ids) Assert.Equal(on[id], Window(id).BarOn);
+        Assert.InRange(offs, 300, 2100);
+        Assert.InRange(logins, 50, 200);
     }
 
     [Fact]
-    public void A_settings_file_that_breaks_or_cannot_be_opened_does_not_bring_hidden_entries_back()
+    public void A_file_that_cannot_be_read_at_login_is_said_and_the_next_change_replaces_it()
     {
-        var store = new SettingsStore(FilePath);
-        var other = new SettingsStore(FilePath);
-        Command(store, "off");
-        other.Follow(start.AddHours(1));
-        Assert.Equal((false, false), (store.Current.InfoBar, other.Current.InfoBar));
+        Directory.CreateDirectory(folder);
+        File.WriteAllText(FileOf(First), "{ \"Version\": 1, \"InfoBar\": fal");
+        var store = Window(First);
+        Assert.StartsWith("this character's settings could not be read (", store.Error);
+        Assert.EndsWith("); the defaults are in use, and a change replaces the file", store.Error);
+        Assert.True(store.BarOn);
+        Assert.StartsWith("info bar entries off for this character:", BarSwitch.Run(store, "off"));
+        Assert.Null(store.Error);
+        Assert.False(Window(First).BarOn);
+        // a file of a format this build does not know is turned down the same way
+        File.WriteAllText(FileOf(Second), "{ \"Version\": 2, \"InfoBar\": false }");
+        Assert.Contains("it is format 2, this build reads 1", Window(Second).Error);
+    }
+
+    [Fact]
+    public void A_file_that_cannot_be_opened_at_login_is_tried_again_and_hides_the_entries_once_it_opens()
+    {
+        var first = Window(First);
+        BarSwitch.Run(first, "off");
+        File.SetUnixFileMode(FileOf(First), UnixFileMode.None);
+        said.Clear();
+        var store = new CharacterStore(folder, said.Add);
         var raised = 0;
-        other.Changed += () => raised++;
-        // half written, as a look in the middle of the other window's write would find it
-        File.WriteAllText(FilePath, "{ \"Version\": 1, \"InfoBar\": fal");
-        Stamp();
-        other.Follow(start.AddHours(2));
-        Assert.StartsWith("the settings could not be read (", other.Error);
-        Assert.EndsWith("); they stay as they were, and a change here replaces the file", other.Error);
-        Assert.Equal((false, false), OnBar(other));
-        File.SetUnixFileMode(FilePath, UnixFileMode.None);
+        store.Changed += () => raised++;
         try
         {
-            Stamp();
-            other.Follow(start.AddHours(3));
-            Assert.StartsWith("the settings could not be opened (", other.Error);
-            Assert.Contains("they stay as they were until they can be", other.Error);
-            Assert.Equal((false, false), OnBar(other));
-            // a command given meanwhile holds in this window and says that it is not saved
-            var said = BarSwitch.Run(other, "on");
-            Assert.StartsWith("info bar entries on: each shows again under its own rule. But the settings could not be opened (", said);
-            Assert.EndsWith("a change made meanwhile is not saved.", said);
-            Assert.True(other.Current.InfoBar);
-            other.Follow(start.AddHours(4));
-            Assert.True(other.Current.InfoBar);
-        }
-        finally
-        {
-            File.SetUnixFileMode(FilePath, UnixFileMode.UserRead | UnixFileMode.UserWrite);
-        }
-        // mended: what the file holds is in use again
-        File.WriteAllText(FilePath, SettingsFile.ToJson(new HelperSettings { InfoBar = false, RanksInBar = true }));
-        Stamp();
-        other.Follow(start.AddHours(5));
-        Assert.Null(other.Error);
-        Assert.Equal((false, false), OnBar(other));
-        // broken, closed, the command, mended: one change each, and none for the looks in between
-        Assert.Equal(4, raised);
-    }
-
-    [Fact]
-    public void Entries_hidden_in_a_window_that_never_read_a_file_stay_hidden_when_the_file_breaks_and_the_words_say_so()
-    {
-        // no file yet: the first command writes it
-        var store = new SettingsStore(FilePath);
-        Assert.StartsWith("info bar entries off:", Command(store, ""));
-        File.WriteAllText(FilePath, "{ \"Version\": 1, \"InfoBar\": fal");
-        Stamp();
-        store.Follow(start.AddHours(1));
-        Assert.EndsWith("); they stay as they were, and a change here replaces the file", store.Error);
-        Assert.Equal((false, false), OnBar(store));
-        // the next command mends the file with what was in use plus what it asks for
-        Assert.Equal("info bar entries on: each shows again under its own rule.", Command(store, ""));
-        Assert.True(new SettingsStore(FilePath).Current.InfoBar);
-    }
-
-    [Fact]
-    public void A_folder_closed_to_this_window_is_not_taken_for_a_missing_file()
-    {
-        var store = new SettingsStore(FilePath);
-        Command(store, "off");
-        store.Change(current => current with { RanksInBar = false }, "ranks off");
-        var open = File.GetUnixFileMode(folder);
-        File.SetUnixFileMode(folder, UnixFileMode.None);
-        try
-        {
-            store.Follow(start.AddHours(1));
-            Assert.StartsWith("the settings could not be opened (", store.Error);
+            store.Follow(First, start);
+            Assert.StartsWith("this character's settings could not be opened (", store.Error);
+            Assert.Contains("the defaults are in use until they can be", store.Error);
+            Assert.True(store.BarOn);
+            Assert.Equal(1, raised);
+            // not before a few seconds have passed
+            store.Follow(First, start.AddSeconds(CharacterStore.RetrySeconds - 1));
+            store.Follow(First, start.AddSeconds(CharacterStore.RetrySeconds + 1));
+            Assert.NotNull(store.Error);
+            Assert.Equal(1, raised);
+            // a command given meanwhile holds in this window, says that it is not saved, and leaves the file alone
+            var reply = BarSwitch.Run(store, "off");
+            NoId(new[] { reply, store.Error });
+            Assert.StartsWith("info bar entries off for this character:", reply);
+            Assert.Contains(" But this character's settings could not be opened (", reply);
+            Assert.EndsWith("a change made meanwhile is not saved.", reply);
+            Assert.False(store.BarOn);
+            Assert.Equal(2, raised);
+            BarSwitch.Run(store, "on");
+            Assert.True(store.BarOn);
+            store.Follow(First, start.AddSeconds(3 * CharacterStore.RetrySeconds));
             Assert.Contains("they stay as they were until they can be", store.Error);
-            Assert.Equal((false, false), (store.Current.InfoBar, store.Current.RanksInBar));
-            store.Follow(start.AddHours(2));
-            Assert.False(store.Current.InfoBar);
+            Assert.True(store.BarOn);
+            for (var look = 4; look < 40; look++) store.Follow(First, start.AddSeconds(look * CharacterStore.RetrySeconds));
+            // said when it began and when its words changed, not at every try
+            Assert.Equal(2, said.Count(line => line.Contains("could not be opened") && !line.Contains("not saved, the file")));
         }
         finally
         {
-            File.SetUnixFileMode(folder, open);
+            File.SetUnixFileMode(FileOf(First), UnixFileMode.UserRead | UnixFileMode.UserWrite);
         }
-        store.Follow(start.AddHours(3));
+        // once it opens, what it held all along is in use: the entries hide
+        store.Follow(First, start.AddSeconds(50 * CharacterStore.RetrySeconds));
         Assert.Null(store.Error);
-        Assert.Equal((false, false), (store.Current.InfoBar, store.Current.RanksInBar));
-        // gone for good is the defaults again
-        File.Delete(FilePath);
-        store.Follow(start.AddHours(4));
-        Assert.Null(store.Error);
-        Assert.True(store.Current.InfoBar);
+        Assert.False(store.BarOn);
+        Assert.Equal((false, false), OnBar(store));
+        // and it is not read again without cause
+        var before = raised;
+        store.Follow(First, start.AddHours(1));
+        Assert.Equal(before, raised);
+        // neither the log nor what is said in chat names the character or the file
+        NoId(said);
+    }
+
+    // the file's name holds the character's id
+    private static void NoId(IEnumerable<string?> lines)
+    {
+        foreach (var line in lines)
+        {
+            Assert.DoesNotContain("1111", line ?? "");
+            Assert.DoesNotContain("character-", line ?? "");
+            Assert.DoesNotContain("xivhelper-bar-", line ?? "");
+        }
+    }
+
+    [Fact]
+    public void What_the_file_system_says_is_passed_on_without_the_path()
+    {
+        var file = FileOf(First);
+        Assert.Equal("Access to the path 'the character's file' is denied.", CharacterFile.Reason($"Access to the path '{file}.tmp' is denied.", folder, First));
+        Assert.Equal("Could not find a part of the path 'the config folder/deeper'.", CharacterFile.Reason($"Could not find a part of the path '{folder}/deeper'.", folder, First));
+        // a path spelled another way
+        Assert.Equal("The file '/elsewhere/the character's file' is in use.", CharacterFile.Reason($"The file '/elsewhere/{CharacterFile.FileName(First)}' is in use.", folder, First));
+        Assert.Equal("id (the character) busy", CharacterFile.Reason("id 0040000000001111 busy", folder, First));
+        Assert.Equal("nothing to hide", CharacterFile.Reason("nothing to hide", folder, First));
+    }
+
+    [Fact]
+    public void A_write_that_fails_half_way_leaves_no_draft_behind()
+    {
+        var store = Window(First);
+        // something in the file's place that a write cannot replace
+        Directory.CreateDirectory(FileOf(First));
+        var reply = BarSwitch.Run(store, "off");
+        Assert.Contains(" But this character's settings could not be written (", reply);
+        Assert.False(store.BarOn);
+        Assert.Empty(Directory.GetFiles(folder));
+        NoId(said.Append(reply));
     }
 
     [Fact]
     public void A_flip_that_cannot_be_written_holds_and_says_so()
     {
-        var store = new SettingsStore(FilePath);
-        Command(store, "on");
+        var store = Window(First);
+        BarSwitch.Run(store, "on");
         var open = File.GetUnixFileMode(folder);
         File.SetUnixFileMode(folder, UnixFileMode.UserRead | UnixFileMode.UserExecute);
         try
         {
-            var said = BarSwitch.Run(store, "");
-            Assert.StartsWith("info bar entries off: nothing of XIV Helper is on the server info bar until", said);
-            Assert.Contains(" But the settings could not be written (", said);
-            Assert.EndsWith("the change lasts until the plugin unloads.", said);
+            var reply = BarSwitch.Run(store, "");
+            Assert.StartsWith("info bar entries off for this character: nothing of XIV Helper is on the server info bar until", reply);
+            Assert.Contains(" But this character's settings could not be written (", reply);
+            Assert.EndsWith("the change lasts until the plugin unloads or the character changes.", reply);
             Assert.Equal((false, false), OnBar(store));
-            store.Follow(start.AddHours(1));
+            store.Follow(First, start.AddHours(1));
             Assert.Equal((false, false), OnBar(store));
+            NoId(said.Append(reply).Append(store.Error));
+            Assert.Contains(said, line => line.Contains("could not be written"));
         }
         finally
         {
             File.SetUnixFileMode(folder, open);
         }
-        Assert.StartsWith("info bar entries off:", BarSwitch.Run(store, "off"));
-        Assert.False(new SettingsStore(FilePath).Current.InfoBar);
+        Assert.StartsWith("info bar entries off for this character:", BarSwitch.Run(store, "off"));
+        Assert.Null(store.Error);
+        Assert.False(Window(First).BarOn);
+        // no draft is left beside the file
+        Assert.Equal(new[] { FileOf(First) }, Directory.GetFiles(folder));
     }
 }

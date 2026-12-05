@@ -23,6 +23,7 @@ public sealed class Plugin : IDalamudPlugin
     private readonly IPluginLog log;
     private readonly IFramework framework;
     private readonly IClientState clientState;
+    private readonly IPlayerState playerState;
     private readonly IObjectTable objects;
     private DateTime? lastMemory;
     private DateTime? loginAt;
@@ -44,6 +45,7 @@ public sealed class Plugin : IDalamudPlugin
     private readonly StanceWatcher? stance;
     private readonly SetupWatcher? setup;
     private readonly SettingsStore settings;
+    private readonly CharacterStore characters;
     private readonly RanksWatcher? ranks;
     private readonly SealRockWatcher? sealRock;
     private readonly HelperWindow? window;
@@ -64,6 +66,7 @@ public sealed class Plugin : IDalamudPlugin
         this.log = log;
         this.framework = framework;
         this.clientState = clientState;
+        this.playerState = playerState;
         this.objects = objects;
 
         iinactHealthy = pluginInterface.GetIpcSubscriber<bool>("IINACT.Healthy");
@@ -128,11 +131,14 @@ public sealed class Plugin : IDalamudPlugin
         }
         settings = new SettingsStore(Path.Combine(pluginInterface.ConfigDirectory.FullName, SettingsFile.FileName), diag is null ? null : diag.Write);
         RsrState.ByJob = () => settings.Current.FrontlineByJob;
-        if (setup is not null) setup.BarOn = () => settings.Current.InfoBar;
-        settings.Changed += OnSettingsChanged;
+        characters = new CharacterStore(pluginInterface.ConfigDirectory.FullName, diag is null ? null : diag.Write);
+        characters.Follow(clientState.IsLoggedIn ? playerState.ContentId : 0, DateTime.UtcNow);
+        if (setup is not null) setup.BarOn = () => characters.BarOn;
         try
         {
-            ranks = new RanksWatcher(pluginInterface, dtrBar, clientState, data, settings, diag is null ? null : diag.Write);
+            ranks = new RanksWatcher(pluginInterface, dtrBar, clientState, data, settings, diag is null ? null : diag.Write) { BarOn = () => characters.BarOn };
+            // its first look came before it knew of the switch
+            ranks.BarSwitched();
         }
         catch (Exception ex)
         {
@@ -151,6 +157,7 @@ public sealed class Plugin : IDalamudPlugin
             diag?.Write($"Seal Rock unavailable: {ex.GetType().Name}: {ex.Message}");
         }
 
+        characters.Changed += OnBarChanged;
         clientState.Login += OnLogin;
         clientState.TerritoryChanged += OnTerritoryChanged;
         chat.ChatMessage += OnChatMessage;
@@ -193,7 +200,7 @@ public sealed class Plugin : IDalamudPlugin
 
     // not inlined: a missing library file then fails inside the caller's try
     [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
-    private HelperWindow MakeWindow() => new(pluginInterface, rsrButton, setup, ranks, sealRock, settings, log, diag is null ? null : diag.Write, commands.ProcessCommand);
+    private HelperWindow MakeWindow() => new(pluginInterface, rsrButton, setup, ranks, sealRock, settings, characters, log, diag is null ? null : diag.Write, commands.ProcessCommand);
 
     public void Dispose()
     {
@@ -201,7 +208,7 @@ public sealed class Plugin : IDalamudPlugin
         chat.ChatMessage -= OnChatMessage;
         clientState.TerritoryChanged -= OnTerritoryChanged;
         framework.Update -= OnUpdate;
-        settings.Changed -= OnSettingsChanged;
+        characters.Changed -= OnBarChanged;
         commands.RemoveHandler(Command);
         if (window is not null)
         {
@@ -358,6 +365,7 @@ public sealed class Plugin : IDalamudPlugin
         revive?.Tick(now);
         horn?.Tick(now);
         stance?.Tick(now);
+        characters.Follow(clientState.IsLoggedIn ? playerState.ContentId : 0, now);
         setup?.Tick(now);
         settings.Follow(now);
         ranks?.Tick(now);
@@ -427,8 +435,11 @@ public sealed class Plugin : IDalamudPlugin
         }
     }
 
-    // the job rankings follow the settings themselves
-    private void OnSettingsChanged() => setup?.BarSwitched();
+    private void OnBarChanged()
+    {
+        setup?.BarSwitched();
+        ranks?.BarSwitched();
+    }
 
     private void OnCommand(string command, string args)
     {
@@ -455,7 +466,7 @@ public sealed class Plugin : IDalamudPlugin
                     chat.Print("XIV Helper: " + line);
                 return;
             case HelperCommand.Bar:
-                chat.Print("XIV Helper: " + BarSwitch.Run(settings, rest));
+                chat.Print("XIV Helper: " + BarSwitch.Run(characters, rest));
                 return;
             case HelperCommand.Unknown:
                 chat.Print("XIV Helper: " + HelperCommands.UnknownLine(args));

@@ -48,21 +48,28 @@ setup ("No setup saved" where the bar has no entry) and opens the Setup page; th
 the setup has changed and a "?" while a part could not be read. A click on the info bar entry opens the window on the
 Setup page. In a narrow window the sidebar shrinks to its icons.
 
-**One switch over the info bar entries.** Above that word, at the foot of the sidebar and so on every page, a chip
-reads "Bar entries: on" or "Bar entries: off" (an eye icon when the sidebar shows icons only). A press, or `/helper bar`,
-takes every entry this plugin puts on the server info bar off it, or brings them back; `/helper bar on` and
-`/helper bar off` set it, and the command says in chat what it came to. They are on by default. It is one setting for
-every character (`InfoBar` in `settings.json`), so the other game window follows within five seconds, and a flip counts
-from what was last set in either window. Off, no entry shows whatever its own switch says: the setup entry and the job
-rankings' entry today. Their own switches keep their values, the pages they are on say that the entries are all off,
-and on again each entry is back under its own rule at once. What the entries would say stays in the window: the
-setup's word under the chip, the rankings on their page. The rules and the words are in `BarSwitch`
-(`HelperSettings.cs`) and `SetupWatch.OnBar`, tested from the press's and the command's side for two game windows
-(`BarSwitchTests.cs`). The player's request of 2026-12-05; the place is the sidebar's foot because it is the one spot
-that is in view on every page. Two independent reviews found no blocker; the first found that a settings file read at
-a bad moment would have put the entries back on, which led to the file's handling below, and the second was on that
-handling. Fourteen deliberate breaks of the code each failed a test. Not seen in the game when this was written,
-above all how the chip sits at the foot of the sidebar.
+**One switch over the info bar entries, for each character.** Above that word, at the foot of the sidebar and so on
+every page, a chip reads "Bar entries: on" or "Bar entries: off" (an eye icon when the sidebar shows icons only). A
+press, or `/helper bar`, takes every entry this plugin puts on the server info bar off it, or brings them back;
+`/helper bar on` and `/helper bar off` set it, and the command says in chat what it came to. They are on by default.
+Each character has its own switch (`InfoBar` in `character-<content id>.json` in the config folder, read when the
+character in the game changes), so the character in the other game window keeps hers; with no character in the game
+the chip is greyed out and the command says to log in first. For its first hour, on 2026-12-05, it was one setting
+for every character in `settings.json`; the player asked for them apart the same day. Off, no entry shows whatever
+its own switch says: the setup entry and the job rankings' entry today. Their own switches keep their values, the
+pages they are on say that the entries are all off, and on again each entry is back under its own rule at once. What
+the entries would say stays in the window: the setup's word under the chip, the rankings on their page. A file that
+cannot be opened at login leaves the entries on, is tried again every five seconds, and hides them once it opens; one
+that cannot be read is said in the command's answer and replaced by the next change. The store, the rules and the
+words are in `CharacterSettings.cs` (`CharacterStore`, `BarSwitch`) and `SetupWatch.OnBar`, tested from the press's
+and the command's side through logins, restarts and two game windows (`BarSwitchTests.cs`). The place is the
+sidebar's foot because it is the one spot that is in view on every page. The shared switch ran in the game on
+2026-12-05 (the diagnostic log: off and on by the chip, the setup entry hidden and shown each time); the switch for
+each character had not when this was written. Three independent reviews in all, none with a blocker: the first two
+led to the shared settings file's handling below, the third found that a file error's own words name the path, and
+with it the character's id, which is now taken out before the text reaches the log or chat (`CharacterFile.Reason`),
+and that a file that stays closed was logged at every try. Every deliberate break of the code tried, some thirty over
+the day, failed a test.
 
 The two "Look" pages carry an "Other plugins" card under their first card, with "Open" beside "Customize+" and beside
 "Penumbra". Each sends that plugin's own command (`/customize`, `/penumbra`), which shows its window, or hides it when
@@ -524,6 +531,18 @@ other pick.
   it (the form until 2026-12-02, which unticked and ticked it at every change between the two kinds of leg gear) is
   shown as this choice and is rewritten by a press on its chip or by the way back; to a saved setup the two forms are
   two rules. Two such templates of one name are not offered, and none is while no template of the profile has an edit.
+- **Marked sets.** A right-click on a set's chip marks it, and another takes the mark off; a marked chip carries a
+  star. While sets of the list are marked, the two arrows keep to them: each goes to the next marked set that way and
+  on round the list, so one arrow passes through them all without the cursor moving; with one marked set both arrows
+  go to it, and they rest while it is in use. Without a mark the arrows are as before. The marks are the sets' labels
+  in the character's rule file (`Marked` in `legs-<content id>.json`), so they last and belong to that character. A
+  mark changes no template and is no difference to a saved setup; it stays through set presses, the way back, the
+  dropdowns (also into another profile and back), the switch and the gear list, and a mark whose set has left the
+  profile is passed over and counts again when the set is back. An older build that writes the rule drops the marks. The row's text says what a press, a right-click and the arrows do as things stand
+  (`LegRules.SetsHint`). The player's request of 2026-12-05, design left to me: a right-click because a chip's press
+  is taken, and round the list because that is what lets one arrow do it all. Tested by rule (`LegRuleTests.cs`) and
+  in a run of 4,000 marks, arrows and presses on a profile in memory (`LegRuleProfileTests.cs`); one independent
+  review, no blocker. Not seen in the game when this was written: the right-click and the star above all.
 - **Arrows and the way back.** Two arrows step one choice down or up the list (not while no chip is filled), and "Back
   to ..." trades the templates for the ones in use before the last change (`BeforeTemplate`, `BeforeListed`), so the
   same spot pressed again goes back and forth between two choices; the button keeps one width for a given list.

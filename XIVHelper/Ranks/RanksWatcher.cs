@@ -30,6 +30,12 @@ internal sealed class RanksWatcher : IDisposable
 
     public Action? OpenWindow { get; set; }
 
+    /// <summary>The character's switch over all the plugin's info bar entries; set by the plugin, on while it is not.</summary>
+    public Func<bool>? BarOn { get; set; }
+
+    /// <summary>Called when that switch may have changed: the entry goes or comes back at once.</summary>
+    public void BarSwitched() => Show();
+
     public RanksWatcher(IDalamudPluginInterface pluginInterface, IDtrBar dtrBar, IClientState clientState, IDataManager data, SettingsStore settings,
                         Action<string>? diag)
     {
@@ -124,7 +130,7 @@ internal sealed class RanksWatcher : IDisposable
     private void Show()
     {
         var style = settings.Current.RanksBar;
-        if (reader.Entry(BarSwitch.Ranks(settings.Current), style, DateTime.Now) is not { } shown)
+        if (reader.Entry(BarSwitch.Ranks(BarOn?.Invoke() ?? true, settings.Current), style, DateTime.Now) is not { } shown)
         {
             if (entry.Shown)
             {

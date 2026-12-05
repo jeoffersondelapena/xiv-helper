@@ -320,12 +320,12 @@ public sealed class HelperSettingsTests : IDisposable
         store.Follow(start.AddHours(1));
         store.Follow(start.AddHours(2));
         Assert.Equal(new[] { "settings: moved", "settings: moved", "settings: off" }, said.Skip(1));
-        Assert.StartsWith("settings: pages button, ranks, sealrock, setup, legs, settings; ranks in the bar on, Letters; Frontline targets by job off; info bar entries on (at load)", said[0]);
+        Assert.StartsWith("settings: pages button, ranks, sealrock, setup, legs, settings; ranks in the bar on, Letters; Frontline targets by job off (at load)", said[0]);
         // another writer is read before the next change, and said
         File.WriteAllText(FilePath, SettingsFile.ToJson(new HelperSettings { Pages = new List<string> { "settings" } }));
         Stamp();
         store.Change(current => current with { RanksBar = BarStyle.Colours }, "style");
-        Assert.Equal("settings: pages settings, button, ranks, sealrock, setup, legs; ranks in the bar on, Letters; Frontline targets by job off; info bar entries on (before a change)", said[^2]);
+        Assert.Equal("settings: pages settings, button, ranks, sealrock, setup, legs; ranks in the bar on, Letters; Frontline targets by job off (before a change)", said[^2]);
         Assert.Equal("settings: style", said[^1]);
         Assert.Equal(new[] { "settings", "button", "ranks", "sealrock", "setup", "legs" }, store.PageOrder);
         Assert.Equal(BarStyle.Colours, new SettingsStore(FilePath).Current.RanksBar);
@@ -543,6 +543,51 @@ public sealed class HelperSettingsTests : IDisposable
         Assert.Null(fresh.Error);
         Assert.Equal(Default, fresh.PageOrder);
         Assert.True(fresh.Current.RanksInBar);
+    }
+
+    [Fact]
+    public void A_change_made_before_any_file_was_read_counts_as_settings_to_keep()
+    {
+        // no file yet: the first change writes it
+        var store = new SettingsStore(FilePath);
+        store.Change(current => current with { RanksInBar = false }, "off");
+        Write("{ \"Version\": 1, \"RanksInBar\": fal");
+        store.Follow(start.AddHours(1));
+        Assert.EndsWith("); they stay as they were, and a change here replaces the file", store.Error);
+        Assert.False(store.Current.RanksInBar);
+        store.Change(current => current with { RanksBar = BarStyle.Colours }, "style");
+        Assert.Null(store.Error);
+        Assert.Equal((false, BarStyle.Colours), (new SettingsStore(FilePath).Current.RanksInBar, new SettingsStore(FilePath).Current.RanksBar));
+    }
+
+    [Fact]
+    public void A_folder_closed_to_this_window_is_not_taken_for_a_missing_file()
+    {
+        var store = new SettingsStore(FilePath);
+        store.Change(current => current with { RanksInBar = false, FrontlineByJob = true }, "set");
+        var open = File.GetUnixFileMode(folder);
+        File.SetUnixFileMode(folder, UnixFileMode.None);
+        try
+        {
+            store.Follow(start.AddHours(1));
+            Assert.StartsWith("the settings could not be opened (", store.Error);
+            Assert.Contains("they stay as they were until they can be", store.Error);
+            Assert.Equal((false, true), (store.Current.RanksInBar, store.Current.FrontlineByJob));
+            store.Follow(start.AddHours(2));
+            Assert.Equal((false, true), (store.Current.RanksInBar, store.Current.FrontlineByJob));
+        }
+        finally
+        {
+            File.SetUnixFileMode(folder, open);
+        }
+        store.Follow(start.AddHours(3));
+        Assert.Null(store.Error);
+        Assert.Equal((false, true), (store.Current.RanksInBar, store.Current.FrontlineByJob));
+        // gone for good is the defaults again
+        File.Delete(FilePath);
+        store.Follow(start.AddHours(4));
+        Assert.Null(store.Error);
+        Assert.Equal((true, false), (store.Current.RanksInBar, store.Current.FrontlineByJob));
     }
 
     [Fact]

@@ -39,7 +39,7 @@ internal sealed class HelperWindow : IDisposable
 
     /// <param name="run">Sends a chat command; false when no plugin took it.</param>
     public HelperWindow(IDalamudPluginInterface pluginInterface, RsrButton? rsrButton, SetupWatcher? setup, RanksWatcher? ranks, SealRockWatcher? sealRock,
-                        SettingsStore settings, IPluginLog log, Action<string>? diag, Func<string, bool>? run = null)
+                        SettingsStore settings, CharacterStore characters, IPluginLog log, Action<string>? diag, Func<string, bool>? run = null)
     {
         this.rsrButton = rsrButton;
         this.settings = settings;
@@ -53,7 +53,7 @@ internal sealed class HelperWindow : IDisposable
             M3Brand.Name = Product;
             M3Brand.FallbackIcon = FontAwesomeIcon.LifeRing;
             asking = new Asking(setup, log, diag);
-            main = new Main(rsrButton, setup, ranks, sealRock, settings, asking, settings.PageOrder, diag, command =>
+            main = new Main(rsrButton, setup, ranks, sealRock, settings, characters, asking, settings.PageOrder, diag, command =>
             {
                 var taken = run?.Invoke(command) ?? false;
                 diag?.Invoke($"window: {command} sent ({(taken ? "taken" : "no plugin took it")})");
@@ -202,6 +202,7 @@ internal sealed class HelperWindow : IDisposable
         private readonly RanksWatcher? ranks;
         private readonly SealRockWatcher? sealRock;
         private readonly SettingsStore settings;
+        private readonly CharacterStore characters;
         private readonly Asking asking;
         private readonly Action<string>? diag;
         private readonly Func<string, bool> run;
@@ -214,8 +215,8 @@ internal sealed class HelperWindow : IDisposable
 
         // a new id: the window that sized itself left a size behind under the old one
         /// <param name="order">Every page id of <see cref="SettingsFile.Pages"/>, in the sidebar's order.</param>
-        public Main(RsrButton? rsrButton, SetupWatcher? setup, RanksWatcher? ranks, SealRockWatcher? sealRock, SettingsStore settings, Asking asking,
-                    IReadOnlyList<string> order, Action<string>? diag, Func<string, bool> run)
+        public Main(RsrButton? rsrButton, SetupWatcher? setup, RanksWatcher? ranks, SealRockWatcher? sealRock, SettingsStore settings, CharacterStore characters,
+                    Asking asking, IReadOnlyList<string> order, Action<string>? diag, Func<string, bool> run)
             : base($"{Product}###XIVHelperWindow", "xivhelper", Product, Product, FirstSize, Limits)
         {
             this.rsrButton = rsrButton;
@@ -223,6 +224,7 @@ internal sealed class HelperWindow : IDisposable
             this.ranks = ranks;
             this.sealRock = sealRock;
             this.settings = settings;
+            this.characters = characters;
             this.asking = asking;
             this.diag = diag;
             this.run = run;
@@ -333,16 +335,18 @@ internal sealed class HelperWindow : IDisposable
 
         private void DrawBarSwitch(float width, bool expanded)
         {
-            var on = settings.Current.InfoBar;
+            // each character has its own: without one in the game there is nothing to switch
+            var known = characters.Character != 0;
+            var on = characters.Current.InfoBar;
+            var (icon, tip) = (on ? FontAwesomeIcon.Eye : FontAwesomeIcon.EyeSlash, BarSwitch.Tooltip(on, known));
             bool pressed;
-            if (expanded) pressed = M3Widgets.Chip("##barSwitch", BarSwitch.Chip(on), on, on ? FontAwesomeIcon.Eye : FontAwesomeIcon.EyeSlash, BarSwitch.Tooltip(on));
+            if (expanded) pressed = M3Widgets.Chip("##barSwitch", BarSwitch.Chip(on, known), known && on, icon, tip, enabled: known);
             else
             {
                 ImGui.SetCursorPosX(ImGui.GetCursorPosX() + MathF.Max(0f, (width - M3Widgets.IconButtonSize) * 0.5f));
-                pressed = M3Widgets.IconButton("##barSwitchIcon", on ? FontAwesomeIcon.Eye : FontAwesomeIcon.EyeSlash, BarSwitch.Tooltip(on), M3ButtonStyle.Text,
-                    on ? null : M3.Scheme.OnSurfaceVariant);
+                pressed = M3Widgets.IconButton("##barSwitchIcon", icon, tip, M3ButtonStyle.Text, on ? null : M3.Scheme.OnSurfaceVariant, enabled: known);
             }
-            if (pressed) BarSwitch.Press(settings);
+            if (pressed && known) BarSwitch.Press(characters);
         }
 
         protected override void DrawNavigationFooter(float width, bool expanded)
@@ -440,7 +444,7 @@ internal sealed class HelperWindow : IDisposable
             using (M3Card.Begin("##ranksBar", "Info bar", FontAwesomeIcon.InfoCircle))
             {
                 var inBar = view.InBar;
-                if (inBar && !settings.Current.InfoBar) Note("##ranksBarOff", BarSwitch.OffNote, M3Severity.Info, FontAwesomeIcon.EyeSlash);
+                if (inBar && characters.Character != 0 && !characters.Current.InfoBar) Note("##ranksBarOff", BarSwitch.OffNote, M3Severity.Info, FontAwesomeIcon.EyeSlash);
                 if (M3Widgets.RowSwitch("Name the best jobs in the info bar", ref inBar, "The two best of each role. A click on the entry opens this page.")) ranks.SetInBar(inBar);
                 var styles = Enum.GetValues<BarStyle>();
                 var examples = styles.Select(style => JobRanks.StyleLabel(style, view.Rows)).ToList();
@@ -660,7 +664,7 @@ internal sealed class HelperWindow : IDisposable
             using (M3Card.Begin("##setupNow", "Now", FontAwesomeIcon.Eye))
             {
                 DrawVerdict(view);
-                if (!settings.Current.InfoBar && view.Verdict != SetupVerdict.Hidden) Note("##setupBarOff", BarSwitch.OffNote, M3Severity.Info, FontAwesomeIcon.EyeSlash);
+                if (!characters.Current.InfoBar && view.Verdict != SetupVerdict.Hidden) Note("##setupBarOff", BarSwitch.OffNote, M3Severity.Info, FontAwesomeIcon.EyeSlash);
                 // read only while a setup is watched, so only then is it current
                 if (view.Template is not null && view.Verdict != SetupVerdict.Hidden && view.SavedError is null)
                     M3Widgets.RowValue("Customize+ template in use", view.Template, view.Profile is null ? null : $"In the profile \"{view.Profile}\".");
@@ -853,33 +857,37 @@ internal sealed class HelperWindow : IDisposable
             var backWidth = sets.Select(set => "Back to " + set.Label).Append("Back to " + LegRules.BackUnnamed)
                 .Max(text => M3Widgets.ButtonWidth(FontAwesomeIcon.ExchangeAlt, text));
             var (height, arrow, gap) = (M3Widgets.ButtonHeight, M3Widgets.IconButtonSize, M3.Space2);
-            var row = M3SettingRow.Begin("Template set", "One press puts both templates of a set in place. The arrows step through them.",
-                new Vector2(backWidth + gap + arrow * 2f, height));
+            var marked = LegRules.MarkedPlaces(sets, rule).Count;
+            var row = M3SettingRow.Begin("Template set", LegRules.SetsHint(marked), new Vector2(backWidth + gap + arrow * 2f, height));
             LegRule? next = null;
             ImGui.SetCursorScreenPos(row.ControlPosition);
             if (M3Widgets.Button("##setBack", backLabel, M3ButtonStyle.Tonal, FontAwesomeIcon.ExchangeAlt, backWidth, back is not null,
                     "The templates in use before the last change.") && back is not null)
                 next = back;
             var arrows = row.ControlPosition + new Vector2(backWidth + gap, (height - arrow) * 0.5f);
-            var (down, up) = (LegRules.Step(sets, chosen, -1), LegRules.Step(sets, chosen, 1));
+            var (down, up) = (LegRules.Step(sets, chosen, -1, rule), LegRules.Step(sets, chosen, 1, rule));
             ImGui.SetCursorScreenPos(arrows);
-            if (M3Widgets.IconButton("##setDown", FontAwesomeIcon.ChevronLeft, "One choice down the list", enabled: down is not null) && down is not null)
+            if (M3Widgets.IconButton("##setDown", FontAwesomeIcon.ChevronLeft, LegRules.StepTip(-1, marked), enabled: down is not null) && down is not null)
                 next = down;
             ImGui.SetCursorScreenPos(arrows + new Vector2(arrow, 0f));
-            if (M3Widgets.IconButton("##setUp", FontAwesomeIcon.ChevronRight, "One choice up the list", enabled: up is not null) && up is not null)
+            if (M3Widgets.IconButton("##setUp", FontAwesomeIcon.ChevronRight, LegRules.StepTip(1, marked), enabled: up is not null) && up is not null)
                 next = up;
             M3SettingRow.End(in row);
             // in line with the row's label
             var indent = M3Style.Spacing(12f, 8f);
             ImGui.Indent(indent);
             var flow = new M3Flow();
+            string? mark = null;
             for (var at = 0; at < sets.Count; at++)
             {
-                flow.Next(M3Widgets.ChipWidth(sets[at].Label));
+                var star = LegRules.IsMarked(rule, sets[at].Label) ? FontAwesomeIcon.Star : FontAwesomeIcon.None;
+                flow.Next(M3Widgets.ChipWidth(sets[at].Label, star));
                 // an id by position would name another choice once the list changes
                 // the chip in use still takes a press while the rule is another form of its body
-                if (M3Widgets.Chip($"##set{sets[at].Rule.Template}{sets[at].Rule.Listed}", sets[at].Label, at == chosen) && !LegRules.Same(sets[at].Rule, rule))
+                if (M3Widgets.Chip($"##set{sets[at].Rule.Template}{sets[at].Rule.Listed}", sets[at].Label, at == chosen, star) && !LegRules.Same(sets[at].Rule, rule))
                     next = sets[at].Rule;
+                // the chip is the last thing drawn: it shows no tooltip of its own
+                if (ImGui.IsItemClicked(ImGuiMouseButton.Right)) mark = sets[at].Label;
             }
             ImGui.Unindent(indent);
             ImGui.Dummy(new Vector2(0f, M3.Space1));
@@ -887,6 +895,7 @@ internal sealed class HelperWindow : IDisposable
             var named = LegRules.Renamable(rows, rule) is { } names && LegRules.Names(rows, rule) is { } own
                 && M3Widgets.RowHoldButton("Change what the set chips do", "Hold to change", LegRules.SetsLine(names, own), icon: FontAwesomeIcon.Tags);
             if (named) watch.SetRule(rule, nameSets: true);
+            else if (mark is not null) watch.SetRule(LegRules.Marking(rule, mark));
             else if (next is not null) watch.SetRule(next);
         }
 

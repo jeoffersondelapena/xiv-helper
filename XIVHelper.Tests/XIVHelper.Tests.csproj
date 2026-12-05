@@ -32,6 +32,7 @@
 		<Compile Include="..\XIVHelper\Ranks\FflogsClient.cs" Link="FflogsClient.cs" />
 		<Compile Include="..\XIVHelper\Ranks\RanksRefresher.cs" Link="RanksRefresher.cs" />
 		<Compile Include="..\XIVHelper\HelperSettings.cs" Link="HelperSettings.cs" />
+		<Compile Include="..\XIVHelper\CharacterSettings.cs" Link="CharacterSettings.cs" />
 		<Compile Include="..\XIVHelper\Pvp\SealRock.cs" Link="SealRock.cs" />
 		<Compile Include="..\XIVHelper\Pvp\SealRockAsk.cs" Link="SealRockAsk.cs" />
 	</ItemGroup>

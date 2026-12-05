@@ -22,6 +22,8 @@ public sealed record LegRule
     /// <summary>The names of those two without their endings: any set of these names stands in once the two are deleted.</summary>
     public string FamilyName { get; init; } = "";
     public string FamilyListedName { get; init; } = "";
+    /// <summary>The labels of the sets the window's arrows keep to; empty for every set.</summary>
+    public List<string> Marked { get; init; } = new();
 }
 
 /// <summary>A choice of templates for the rule, as the window offers it: its label and the rule it makes.</summary>
@@ -112,7 +114,13 @@ public static class LegRules
         FamilyListed = Hint(rule.FamilyListed, rule.FamilyTemplate),
         FamilyName = (rule.FamilyName ?? "").Trim(),
         FamilyListedName = (rule.FamilyListedName ?? "").Trim(),
+        Marked = Labels(rule.Marked),
     };
+
+    // each label once, whatever its case
+    private static List<string> Labels(IEnumerable<string?>? labels) =>
+        (labels ?? Array.Empty<string?>()).Select(label => (label ?? "").Trim()).Where(label => label.Length > 0)
+        .Distinct(StringComparer.OrdinalIgnoreCase).ToList();
 
     // the second of a remembered pair counts only beside a first that is a template
     private static string Hint(string? id, string? first) =>
@@ -173,6 +181,8 @@ public static class LegRules
             Template = template,
             Listed = fits?.Listed ?? "",
             Models = rule?.Models.ToList() ?? new List<int>(),
+            // marks are labels: where no set has one, it is passed over
+            Marked = rule?.Marked?.ToList() ?? new List<string>(),
         });
     }
 
@@ -447,12 +457,59 @@ public static class LegRules
 
     public const string BackUnnamed = "the templates before";
 
-    /// <summary>The choice one step down or up the list; null at either end and from templates that are none of the choices.</summary>
-    public static LegRule? Step(IReadOnlyList<LegSet> sets, int chosen, int by)
+    /// <summary>Whether the set of this label is one the arrows keep to.</summary>
+    public static bool IsMarked(LegRule rule, string label) =>
+        (rule.Marked ?? new List<string>()).Any(marked => marked is not null && Alike(marked.Trim(), label.Trim()));
+
+    /// <summary>The places in the list of the marked sets; empty when none of the list is marked.</summary>
+    public static List<int> MarkedPlaces(IReadOnlyList<LegSet> sets, LegRule rule) =>
+        Enumerable.Range(0, sets.Count).Where(at => IsMarked(rule, sets[at].Label)).ToList();
+
+    /// <summary>The rule with the mark of one set flipped. A mark whose set is not in the list right now stays: the
+    /// list can be short for a moment, and the set may come back.</summary>
+    public static LegRule Marking(LegRule rule, string label)
     {
-        var to = chosen + by;
-        return chosen < 0 || chosen >= sets.Count || to < 0 || to >= sets.Count || to == chosen ? null : sets[to].Rule;
+        var others = Labels(rule.Marked).Where(marked => !Alike(marked, label.Trim()));
+        return Tidy(rule with { Marked = IsMarked(rule, label) ? others.ToList() : others.Append(label.Trim()).ToList() });
     }
+
+    /// <summary>The choice one step down or up the list; null at either end and from templates that are none of the
+    /// choices. With sets of the list marked in <paramref name="marks"/> the step goes to the next marked one that
+    /// way and on round the list, so one arrow passes through them all; null when the only one is in use.</summary>
+    public static LegRule? Step(IReadOnlyList<LegSet> sets, int chosen, int by, LegRule? marks = null)
+    {
+        if (chosen < 0 || chosen >= sets.Count || by == 0) return null;
+        var places = marks is null ? new List<int>() : MarkedPlaces(sets, marks);
+        if (places.Count == 0)
+        {
+            var to = chosen + by;
+            return to < 0 || to >= sets.Count ? null : sets[to].Rule;
+        }
+        for (var steps = 1; steps < sets.Count; steps++)
+        {
+            var to = ((chosen + Math.Sign(by) * steps) % sets.Count + sets.Count) % sets.Count;
+            if (places.Contains(to)) return sets[to].Rule;
+        }
+        return null;
+    }
+
+    /// <summary>Under the row of sets: what a press and the arrows do, with this many sets of the list marked.</summary>
+    public static string SetsHint(int marked) => marked switch
+    {
+        0 => "One press puts both templates of a set in place. The arrows step through the sets. Right-click a set to mark it: the arrows then keep to the marked sets.",
+        1 => "One press puts both templates of a set in place. The arrows keep to the one marked set, the one with the star, and rest while it is in use. Right-click a set to mark or unmark it.",
+        _ => $"One press puts both templates of a set in place. The arrows go round the {marked} marked sets, the ones with a star. Right-click a set to mark or unmark it.",
+    };
+
+    /// <summary>What an arrow says it does: down (-1) or up (1) the list, or to the marked set that way.</summary>
+    public static string StepTip(int by, int marked) => (by < 0, marked) switch
+    {
+        (true, 0) => "One choice down the list",
+        (false, 0) => "One choice up the list",
+        (_, 1) => "To the marked set",
+        (true, _) => "The marked set before this one",
+        (false, _) => "The marked set after this one",
+    };
 
     public static LegRule With(LegRule rule, int model) => Tidy(rule with { Models = rule.Models.Append(model).ToList() });
 
@@ -548,7 +605,8 @@ public static class LegRules
 
     public static string LoadedTrace(LegRule rule)
         => $"legs: rule {(rule.On ? "on" : "off")}: in profile {rule.Profile} template {rule.Template} is ticked, and "
-           + $"{(rule.Listed.Length == 0 ? "none" : OneTemplate(rule) ? "the same one" : $"template {rule.Listed}")} while leg model {Models(rule)} is drawn";
+           + $"{(rule.Listed.Length == 0 ? "none" : OneTemplate(rule) ? "the same one" : $"template {rule.Listed}")} while leg model {Models(rule)} is drawn"
+           + (Labels(rule.Marked) is { Count: > 0 } marked ? $"; arrows keep to the sets {string.Join(", ", marked)}" : "");
 
     public static string SwitchTrace(int legs, bool listed, string why, int code)
         => $"legs: model {legs} drawn ({(listed ? "listed" : "not listed")}), rows set for it ({why}; code {code})";
