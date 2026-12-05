@@ -865,13 +865,13 @@ internal sealed class HelperWindow : IDisposable
                     "The templates in use before the last change.") && back is not null)
                 next = back;
             var arrows = row.ControlPosition + new Vector2(backWidth + gap, (height - arrow) * 0.5f);
-            var (down, up) = (LegRules.Step(sets, chosen, -1, rule), LegRules.Step(sets, chosen, 1, rule));
+            var (down, up) = (LegRules.Arrow(sets, chosen, -1, rule), LegRules.Arrow(sets, chosen, 1, rule));
             ImGui.SetCursorScreenPos(arrows);
-            if (M3Widgets.IconButton("##setDown", FontAwesomeIcon.ChevronLeft, LegRules.StepTip(-1, marked), enabled: down is not null) && down is not null)
-                next = down;
+            if (M3Widgets.IconButton("##setDown", FontAwesomeIcon.ChevronLeft, down.Tip, enabled: down.To is not null) && down.To is not null)
+                next = down.To;
             ImGui.SetCursorScreenPos(arrows + new Vector2(arrow, 0f));
-            if (M3Widgets.IconButton("##setUp", FontAwesomeIcon.ChevronRight, LegRules.StepTip(1, marked), enabled: up is not null) && up is not null)
-                next = up;
+            if (M3Widgets.IconButton("##setUp", FontAwesomeIcon.ChevronRight, up.Tip, enabled: up.To is not null) && up.To is not null)
+                next = up.To;
             M3SettingRow.End(in row);
             // in line with the row's label
             var indent = M3Style.Spacing(12f, 8f);

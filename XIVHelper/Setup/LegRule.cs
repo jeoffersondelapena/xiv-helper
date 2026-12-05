@@ -473,42 +473,49 @@ public static class LegRules
         return Tidy(rule with { Marked = IsMarked(rule, label) ? others.ToList() : others.Append(label.Trim()).ToList() });
     }
 
-    /// <summary>The choice one step down or up the list; null at either end and from templates that are none of the
-    /// choices. With sets of the list marked in <paramref name="marks"/> the step goes to the next marked one that
-    /// way and on round the list, so one arrow passes through them all; null when the only one is in use.</summary>
-    public static LegRule? Step(IReadOnlyList<LegSet> sets, int chosen, int by, LegRule? marks = null)
+    // round the ends, by the sign of the step; keeps to the marked sets when any is marked
+    public static int? StepPlace(IReadOnlyList<LegSet> sets, int chosen, int by, LegRule? marks = null)
     {
         if (chosen < 0 || chosen >= sets.Count || by == 0) return null;
         var places = marks is null ? new List<int>() : MarkedPlaces(sets, marks);
-        if (places.Count == 0)
-        {
-            var to = chosen + by;
-            return to < 0 || to >= sets.Count ? null : sets[to].Rule;
-        }
         for (var steps = 1; steps < sets.Count; steps++)
         {
             var to = ((chosen + Math.Sign(by) * steps) % sets.Count + sets.Count) % sets.Count;
-            if (places.Contains(to)) return sets[to].Rule;
+            if (places.Count == 0 || places.Contains(to)) return to;
         }
         return null;
     }
 
+    public static LegRule? Step(IReadOnlyList<LegSet> sets, int chosen, int by, LegRule? marks = null) =>
+        StepPlace(sets, chosen, by, marks) is { } to ? sets[to].Rule : null;
+
+    // a step that passed an end of the list
+    public static bool Rounds(int chosen, int by, int? to) => to is { } place && (by < 0 ? place > chosen : place < chosen);
+
+    // a resting arrow goes nowhere and says nothing
+    public static (LegRule? To, string? Tip) Arrow(IReadOnlyList<LegSet> sets, int chosen, int by, LegRule rule) =>
+        StepPlace(sets, chosen, by, rule) is not { } to ? (null, null)
+        : (sets[to].Rule, StepTip(by, MarkedPlaces(sets, rule).Count, Rounds(chosen, by, to)));
+
     /// <summary>Under the row of sets: what a press and the arrows do, with this many sets of the list marked.</summary>
     public static string SetsHint(int marked) => marked switch
     {
-        0 => "One press puts both templates of a set in place. The arrows step through the sets. Right-click a set to mark it: the arrows then keep to the marked sets.",
+        0 => "One press puts both templates of a set in place. The arrows step through the sets and go round at either end. Right-click a set to mark it: the arrows then keep to the marked sets.",
         1 => "One press puts both templates of a set in place. The arrows keep to the one marked set, the one with the star, and rest while it is in use. Right-click a set to mark or unmark it.",
         _ => $"One press puts both templates of a set in place. The arrows go round the {marked} marked sets, the ones with a star. Right-click a set to mark or unmark it.",
     };
 
-    /// <summary>What an arrow says it does: down (-1) or up (1) the list, or to the marked set that way.</summary>
-    public static string StepTip(int by, int marked) => (by < 0, marked) switch
+    public static string StepTip(int by, int marked, bool round = false) => (by < 0, marked, round) switch
     {
-        (true, 0) => "One choice down the list",
-        (false, 0) => "One choice up the list",
-        (_, 1) => "To the marked set",
-        (true, _) => "The marked set before this one",
-        (false, _) => "The marked set after this one",
+        (_, 1, _) => "To the marked set",
+        (true, 0, false) => "One choice down the list",
+        (false, 0, false) => "One choice up the list",
+        (true, 0, true) => "Round to the last choice",
+        (false, 0, true) => "Round to the first choice",
+        (true, _, false) => "The marked set before this one",
+        (false, _, false) => "The marked set after this one",
+        (true, _, true) => "Round to the last marked set",
+        (false, _, true) => "Round to the first marked set",
     };
 
     public static LegRule With(LegRule rule, int model) => Tidy(rule with { Models = rule.Models.Append(model).ToList() });

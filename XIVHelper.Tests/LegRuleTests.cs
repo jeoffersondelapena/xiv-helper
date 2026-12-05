@@ -1246,12 +1246,12 @@ public partial class LegRuleTests
         Assert.Equal(("x1.5", "x1.5"), (Arrow(rows, rule, 1), Arrow(rows, rule, -1)));
         var there = At(rows, rule, "x1.5");
         Assert.Equal((null, null), (Arrow(rows, there, 1), Arrow(rows, there, -1)));
-        // without a mark the arrows are as they were: one step, and a stop at the ends
+        // with the mark taken off again: one step, and round at the ends
         var plain = LegRules.Marking(there, "x1.5");
         Assert.Empty(plain.Marked);
         Assert.Equal(("x10", "Plain"), (Arrow(rows, plain, 1), Arrow(rows, plain, -1)));
-        Assert.Null(Arrow(rows, At(rows, plain, "x10"), 1));
-        Assert.Null(Arrow(rows, At(rows, plain, "Unchanged"), -1));
+        Assert.Equal("Unchanged", Arrow(rows, At(rows, plain, "x10"), 1));
+        Assert.Equal("x10", Arrow(rows, At(rows, plain, "Unchanged"), -1));
         // templates that are none of the choices have nowhere to step from, marked sets or not
         var (sets, _) = LegRules.SetList(rows, rule);
         Assert.Null(LegRules.Step(sets, -1, 1, rule));
@@ -1331,24 +1331,105 @@ public partial class LegRuleTests
     [Fact]
     public void The_window_says_what_a_press_a_right_click_and_the_arrows_do()
     {
-        Assert.Contains("The arrows step through the sets. Right-click a set to mark it", LegRules.SetsHint(0));
+        Assert.Contains("The arrows step through the sets and go round at either end. Right-click a set to mark it", LegRules.SetsHint(0));
         Assert.Contains("The arrows keep to the one marked set, the one with the star, and rest while it is in use.", LegRules.SetsHint(1));
         Assert.Contains("The arrows go round the 3 marked sets", LegRules.SetsHint(3));
         foreach (var marked in new[] { 0, 1, 3 }) Assert.StartsWith("One press puts both templates of a set in place.", LegRules.SetsHint(marked));
         Assert.Equal(("One choice down the list", "One choice up the list"), (LegRules.StepTip(-1, 0), LegRules.StepTip(1, 0)));
         Assert.Equal(("To the marked set", "To the marked set"), (LegRules.StepTip(-1, 1), LegRules.StepTip(1, 1)));
         Assert.Equal(("The marked set before this one", "The marked set after this one"), (LegRules.StepTip(-1, 2), LegRules.StepTip(1, 2)));
+        // a step that passes an end of the list says where it comes out
+        Assert.Equal(("Round to the last choice", "Round to the first choice"), (LegRules.StepTip(-1, 0, true), LegRules.StepTip(1, 0, true)));
+        Assert.Equal(("Round to the last marked set", "Round to the first marked set"), (LegRules.StepTip(-1, 2, true), LegRules.StepTip(1, 2, true)));
+        Assert.Equal(("To the marked set", "To the marked set"), (LegRules.StepTip(-1, 1, true), LegRules.StepTip(1, 1, true)));
+    }
+
+    // an arrow as the window draws it: the label of the choice a press goes to, and the tooltip
+    private static (string? To, string? Tip) Drawn(IReadOnlyList<SetupTemplate> rows, LegRule rule, int by)
+    {
+        var (sets, chosen) = LegRules.SetList(rows, rule);
+        var (to, tip) = LegRules.Arrow(sets, chosen, by, rule);
+        return (to is null ? null : sets.Single(set => LegRules.Same(set.Rule, to)).Label, tip);
     }
 
     [Fact]
-    public void The_arrows_step_one_choice_and_stop_at_either_end()
+    public void Without_a_mark_one_arrow_passes_through_every_choice_and_round_again()
+    {
+        var rows = WithLone();
+        var rule = At(rows, Pair(700), "Unchanged");
+        var seen = new List<string>();
+        for (var press = 0; press < 9; press++)
+        {
+            var label = Arrow(rows, rule, 1)!;
+            seen.Add(label);
+            rule = At(rows, rule, label);
+        }
+        Assert.Equal(new[] { "Plain", "x1.5", "x10", "Unchanged", "Plain", "x1.5", "x10", "Unchanged", "Plain" }, seen);
+        var back = new List<string>();
+        for (var press = 0; press < 6; press++)
+        {
+            var label = Arrow(rows, rule, -1)!;
+            back.Add(label);
+            rule = At(rows, rule, label);
+        }
+        Assert.Equal(new[] { "Unchanged", "x10", "x1.5", "Plain", "Unchanged", "x10" }, back);
+        Assert.Empty(rule.Marked);
+    }
+
+    [Fact]
+    public void Each_arrow_says_where_its_press_goes_also_round_an_end_of_the_list()
+    {
+        var rows = WithLone();
+        var plain = Pair(700);
+        // in the middle of the list
+        Assert.Equal((("Unchanged", "One choice down the list"), ("x1.5", "One choice up the list")), (Drawn(rows, plain, -1), Drawn(rows, plain, 1)));
+        // at the first and at the last choice one arrow goes round
+        var first = At(rows, plain, "Unchanged");
+        Assert.Equal((("x10", "Round to the last choice"), ("Plain", "One choice up the list")), (Drawn(rows, first, -1), Drawn(rows, first, 1)));
+        var last = At(rows, plain, "x10");
+        Assert.Equal((("x1.5", "One choice down the list"), ("Unchanged", "Round to the first choice")), (Drawn(rows, last, -1), Drawn(rows, last, 1)));
+        // two marked sets, from the later one and from a choice before both
+        var two = LegRules.Marking(LegRules.Marking(last, "Plain"), "x10");
+        Assert.Equal((("Plain", "The marked set before this one"), ("Plain", "Round to the first marked set")), (Drawn(rows, two, -1), Drawn(rows, two, 1)));
+        var before = At(rows, two, "Unchanged");
+        Assert.Equal((("x10", "Round to the last marked set"), ("Plain", "The marked set after this one")), (Drawn(rows, before, -1), Drawn(rows, before, 1)));
+        // one marked set: both arrows go to it, and rest once it is in use
+        var one = LegRules.Marking(first, "x1.5");
+        Assert.Equal((("x1.5", "To the marked set"), ("x1.5", "To the marked set")), (Drawn(rows, one, -1), Drawn(rows, one, 1)));
+        // a resting arrow has no press and no tooltip
+        var there = At(rows, one, "x1.5");
+        Assert.Equal((((string?)null, (string?)null), ((string?)null, (string?)null)), (Drawn(rows, there, -1), Drawn(rows, there, 1)));
+        // templates that are none of the choices: both arrows rest
+        var mixed = plain with { Listed = StrongListed };
+        Assert.Equal((((string?)null, (string?)null), ((string?)null, (string?)null)), (Drawn(rows, mixed, -1), Drawn(rows, mixed, 1)));
+        // and so do both with one choice in the list
+        var lone = LegRules.SetList(rows, plain).Sets.Take(1).ToList();
+        Assert.Equal((((LegRule?)null, (string?)null), ((LegRule?)null, (string?)null)), (LegRules.Arrow(lone, 0, -1, plain), LegRules.Arrow(lone, 0, 1, plain)));
+    }
+
+    [Fact]
+    public void With_two_choices_both_arrows_go_to_the_other_one_and_with_one_choice_both_rest()
+    {
+        var (sets, _) = LegRules.SetList(WithLone(), Pair(700));
+        var two = sets.Take(2).ToList();
+        Assert.Equal((two[1].Rule, two[1].Rule), (LegRules.Step(two, 0, -1), LegRules.Step(two, 0, 1)));
+        Assert.Equal((two[0].Rule, two[0].Rule), (LegRules.Step(two, 1, -1), LegRules.Step(two, 1, 1)));
+        Assert.Equal((true, false), (LegRules.Rounds(0, -1, LegRules.StepPlace(two, 0, -1)), LegRules.Rounds(0, 1, LegRules.StepPlace(two, 0, 1))));
+        var one = sets.Take(1).ToList();
+        Assert.Equal(((LegRule?)null, (LegRule?)null), (LegRules.Step(one, 0, -1), LegRules.Step(one, 0, 1)));
+        Assert.False(LegRules.Rounds(0, 1, LegRules.StepPlace(one, 0, 1)));
+    }
+
+    [Fact]
+    public void The_arrows_step_one_choice_and_go_round_at_either_end()
     {
         var (sets, chosen) = LegRules.SetList(WithLone(), Pair(700));
         Assert.Equal(1, chosen);
         Assert.Equal(Lone, LegRules.Step(sets, chosen, -1)!.Template);
         Assert.Equal(Strong, LegRules.Step(sets, chosen, 1)!.Template);
-        Assert.Null(LegRules.Step(sets, 0, -1));
-        Assert.Null(LegRules.Step(sets, sets.Count - 1, 1));
+        Assert.Equal(sets[^1].Rule, LegRules.Step(sets, 0, -1));
+        Assert.Equal(sets[0].Rule, LegRules.Step(sets, sets.Count - 1, 1));
+        Assert.Equal((sets.Count - 1, 0), (LegRules.StepPlace(sets, 0, -1), LegRules.StepPlace(sets, sets.Count - 1, 1)));
         Assert.Null(LegRules.Step(new List<LegSet>(), -1, 1));
     }
 

@@ -534,8 +534,9 @@ other pick.
 - **Marked sets.** A right-click on a set's chip marks it, and another takes the mark off; a marked chip carries a
   star. While sets of the list are marked, the two arrows keep to them: each goes to the next marked set that way and
   on round the list, so one arrow passes through them all without the cursor moving; with one marked set both arrows
-  go to it, and they rest while it is in use. Without a mark the arrows are as before. The marks are the sets' labels
-  in the character's rule file (`Marked` in `legs-<content id>.json`), so they last and belong to that character. A
+  go to it, and they rest while it is in use. Without a mark the arrows go round the whole list (below). The marks
+  are the sets' labels in the character's rule file (`Marked` in `legs-<content id>.json`), so they last and belong
+  to that character. A
   mark changes no template and is no difference to a saved setup; it stays through set presses, the way back, the
   dropdowns (also into another profile and back), the switch and the gear list, and a mark whose set has left the
   profile is passed over and counts again when the set is back. An older build that writes the rule drops the marks. The row's text says what a press, a right-click and the arrows do as things stand
@@ -543,7 +544,11 @@ other pick.
   is taken, and round the list because that is what lets one arrow do it all. Tested by rule (`LegRuleTests.cs`) and
   in a run of 4,000 marks, arrows and presses on a profile in memory (`LegRuleProfileTests.cs`); one independent
   review, no blocker. Not seen in the game when this was written: the right-click and the star above all.
-- **Arrows and the way back.** Two arrows step one choice down or up the list (not while no chip is filled), and "Back
+- **Arrows and the way back.** Two arrows step one choice down or up the list and go round at either end: up from
+  the last choice is the first, down from the first is the last (the player's wish of 2026-12-05; until then they
+  stopped at the ends). They rest while no chip is filled and while the list has one choice, and a resting arrow
+  has no tooltip. An arrow's tooltip says where its press goes, "Round to the first choice" at the end of the list
+  (`LegRules.Arrow`). Not seen in the game when this was written: the round at the ends. "Back
   to ..." trades the templates for the ones in use before the last change (`BeforeTemplate`, `BeforeListed`), so the
   same spot pressed again goes back and forth between two choices; the button keeps one width for a given list.
 

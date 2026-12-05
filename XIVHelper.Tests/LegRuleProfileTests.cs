@@ -495,7 +495,7 @@ public partial class LegRuleTests
         var ids = KeptWithOthers().ConvertAll(row => row.Id);
         // the marks as the player set them, by label
         var marks = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        var (onMarked, plainSteps, flips, noWay, still) = (0, 0, 0, 0, 0);
+        var (onMarked, plainSteps, roundsDown, roundsUp, flips, noWay, still) = (0, 0, 0, 0, 0, 0, 0);
         for (var step = 0; step < 4000; step++)
         {
             var (sets, chosen) = LegRules.SetList(game.Rows(), game.Rule);
@@ -529,8 +529,8 @@ public partial class LegRuleTests
                     Assert.Equal(places, LegRules.MarkedPlaces(sets, game.Rule));
                     if (LegRules.Step(sets, chosen, by, game.Rule) is not { } stepped)
                     {
-                        // nowhere to go: no place in the list, an end of it, or the only marked set is the one in use
-                        Assert.True(chosen < 0 || (places.Count == 0 ? chosen + by < 0 || chosen + by >= sets.Count : places.SequenceEqual(new[] { chosen })),
+                        // nowhere to go: no place in the list, no other choice, or the only marked set is the one in use
+                        Assert.True(chosen < 0 || (places.Count == 0 ? sets.Count == 1 : places.SequenceEqual(new[] { chosen })),
                             $"no step from {chosen} by {by} with marks at {string.Join(",", places)} at step {step}");
                         noWay++;
                         break;
@@ -539,8 +539,11 @@ public partial class LegRuleTests
                     var landed = LegRules.SetList(game.Rows(), game.Rule).Chosen;
                     if (places.Count == 0)
                     {
-                        Assert.Equal(chosen + by, landed);
+                        // one choice on, round the ends
+                        Assert.Equal(((chosen + by) % sets.Count + sets.Count) % sets.Count, landed);
                         plainSteps++;
+                        if (landed > chosen && by < 0) roundsDown++;
+                        if (landed < chosen && by > 0) roundsUp++;
                     }
                     else
                     {
@@ -570,7 +573,7 @@ public partial class LegRuleTests
             Assert.Equal((game.Rule.Template, game.Rule.Listed), game.Shown());
         }
         // coverage of the run itself
-        Assert.True(onMarked > 300 && plainSteps > 20 && flips > 500 && noWay > 20 && still > 300,
-            $"{onMarked} steps on marks, {plainSteps} plain, {flips} flips, {noWay} dead ends, {still} marks on a settled profile");
+        Assert.True(onMarked > 300 && plainSteps > 20 && roundsDown > 2 && roundsUp > 2 && flips > 500 && noWay > 20 && still > 300,
+            $"{onMarked} steps on marks, {plainSteps} plain, {roundsDown} and {roundsUp} of them round an end, {flips} flips, {noWay} dead ends, {still} marks on a settled profile");
     }
 }
